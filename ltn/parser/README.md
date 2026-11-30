@@ -30,7 +30,11 @@ This prints a truth value close to 1, for example `0.9999988079071045`. The grou
 
 `Grounding` gives every symbol a default: constants are trainable embeddings, functions and predicates are MLPs, and propositions are trainable truth values. Replace any of them before training, for example with `grounding.predicates["man"] = ...`. Variables range over the constants of the problem, and also over function terms with `Grounding(problem, herbrand_depth=1)`. If a problem has no constants, give its variables something to range over with `Grounding(problem, extra_individuals=1)` or more.
 
-Every quantified variable uses the same domain, including constants occurring only in conjectures. This differs from native LTN variables with separate domains, such as samples and labels. Textual formulas have no direct equivalent of `ltn.diag`, guarded quantification with `mask=`, or per-call quantifier `p=` and `stable=` overrides. The shared operator objects can be replaced before training. Queries must be closed formulas: use `! [X] : p(X)` rather than `p(X)`.
+By default, every quantified variable uses the same domain, including constants occurring only in conjectures. `evaluate(individuals=...)` replaces that shared domain for one evaluation; it does not assign separate domains to variables or change the domain used by `sat()` and `train()`.
+
+There is no dedicated `ltn.diag` syntax, but paired quantification can be expressed using a domain of aligned tuples and custom projection functions: `! [XY] : similar(first(XY), second(XY))`. Both projections depend on `XY`, so the predicate evaluates the supplied pairs. The [paired-data example](../../tutorials/5-parser_and_tptp.ipynb#Paired-quantification-with-a-tuple-domain) compares this encoding with native `ltn.diag` using the existing evaluation override.
+
+Separate per-variable domains, guarded quantification with `mask=`, and per-call quantifier `p=` and `stable=` overrides still require the native API. The shared operator objects can be replaced before training. Queries must be closed formulas: use `! [X] : p(X)` rather than `p(X)`.
 
 To add a new function when using Herbrand expansion, set both its grounding in `grounding.functions` and its arity in `problem.functions`. Replacing the grounding of an existing function uses its declared arity.
 
