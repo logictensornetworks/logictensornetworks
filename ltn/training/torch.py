@@ -21,8 +21,9 @@ def _update(
         optimizer = torch.optim.Adam(params, lr=0.01)
     if optimizer is not None:
         optimizer.zero_grad(set_to_none=True)
-        if loss.requires_grad and params:
-            loss.backward(inputs=params)
+        backward_params = [param for param in params if not torch.nn.parameter.is_lazy(param)]
+        if loss.requires_grad and backward_params:
+            loss.backward(inputs=backward_params)
             optimizer.step()
             with torch.no_grad():
                 for proposition in grounding.propositions.values():

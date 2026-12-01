@@ -139,6 +139,12 @@ class TestTorchGrounding(unittest.TestCase):
                     g.refute("p(a)",steps=1)
                     assert g.evaluate("p(a)").tensor.item() < 0.5
                 assert list(model.parameters())
+            g = Grounding(tptp.parse("fof(fact,axiom,s). fof(goal,conjecture,p(a))."))
+            lazy = torch.nn.LazyLinear(1)
+            g.predicates["p"] = ltn.Predicate(torch.nn.Sequential(lazy,torch.nn.Sigmoid()))
+            g.train(1,reuse_graph=True)
+            assert torch.nn.parameter.is_lazy(lazy.weight)
+            assert g.propositions["s"].tensor.item() > 0.5
         """)
 
     def test_supplied_optimizer_does_not_update_fixed_native_constants(self) -> None:
