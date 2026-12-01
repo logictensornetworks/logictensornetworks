@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip("lark")
 from ltn.parser import tptp
-from ltn.parser.tree import Atom, Chain, Fn, Not, Var, free_vars
+from ltn.parser.tree import Atom, Chain, Fn, Not, Truth, Var, free_vars
 
 TYPES = """
 tff(person_type, type, person: $tType).
@@ -64,6 +64,14 @@ class TestTFFTypes(unittest.TestCase):
         self.assertEqual(problem.functions, {"alice": 0, "book": 0, "friend": 1})
         self.assertEqual(len(problem.with_role("type")), 12)
 
+    def test_builtin_type_aliases(self) -> None:
+        problem = tptp.parse("""
+            tff(p_type, type, p: $iType > $oType).
+            tff(rule, axiom, ! [X: $iType] : p(X)).
+        """)
+        self.assertEqual(problem.signatures["p"].args, ("$i",))
+        self.assertEqual(problem.signatures["p"].result, "$o")
+
     def test_parenthesized_atomic_and_left_nested_product_types(self) -> None:
         problem = tptp.parse(
             TYPES
@@ -107,6 +115,22 @@ class TestTFFTypes(unittest.TestCase):
             Chain("&", (Not(Atom("=", (a, b))), Not(Atom("=", (a, c))), Not(Atom("=", (b, c))))),
         )
         self.assertNotIn("$distinct", problem.predicates)
+
+    def test_singleton_distinct_validates_and_collects_its_term(self) -> None:
+        problem = tptp.parse("tff(d, axiom, $distinct(f(a))).")
+        self.assertEqual(problem.with_role("axiom")[0].formula, Truth(True))
+        self.assertEqual(problem.functions, {"f": 1, "a": 0})
+        self.assertEqual(problem.signatures["a"].result, "$i")
+        with self.assertRaises(SyntaxError):
+            tptp.parse(TYPES + "tff(d, axiom, $distinct(friend(book))).")
+        with self.assertRaises(NotImplementedError):
+            tptp.parse("tff(d, axiom, $distinct(1)).")
+        with self.assertRaises(SyntaxError):
+            tptp.parse("tff(d, axiom, $distinct()).")
+
+    def test_nested_signature_parentheses(self) -> None:
+        problem = tptp.parse("tff(p_type, type, p: ((($i > $o)))).")
+        self.assertEqual(problem.signatures["p"].args, ("$i",))
 
     def test_queries_validate_with_declarations_without_changing_problem(self) -> None:
         problem = tptp.parse(TYPES)
@@ -191,6 +215,13 @@ class TestTFFErrors(unittest.TestCase):
             "tff(a, axiom, ! [B: $o] : B).",
             "tff(a, axiom, p($ite($true,a,b))).",
             "tff(a, axiom, p($let(f: $i > $i, f(X):=X, f(a)))).",
+            "tff(a, axiom, p((q & r))).",
+            "tff(a, axiom, p(q & r)).",
+            "tff(a, axiom, p(a=b)).",
+            "tff(a, axiom, p(~q)).",
+            "tff(a, axiom, p(! [X] : q(X))).",
+            "tff(a, axiom, p($true)).",
+            "tff(a, type, $less: ($int * $int) > $o).",
             "tff(a, axiom, [a,b] = [a,b]).",
             "thf(a, axiom, $true).",
         ]
@@ -223,6 +254,14 @@ class TestTFFFiles(unittest.TestCase):
             self.assertEqual(len(problem.with_role("type")), 5)
             (folder / "main.p").write_text("include('types.ax',[alice_type]).\n", encoding="utf-8")
             with self.assertRaises(SyntaxError):
+                tptp.parse_file(folder / "main.p")
+
+    def test_type_error_in_include_names_the_source_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            folder = pathlib.Path(directory)
+            (folder / "bad.ax").write_text("tff(a, type, a: missing).", encoding="utf-8")
+            (folder / "main.p").write_text("include('bad.ax').", encoding="utf-8")
+            with self.assertRaisesRegex(SyntaxError, "bad.ax"):
                 tptp.parse_file(folder / "main.p")
 
     def test_mixed_default_typed_and_untyped_statements(self) -> None:

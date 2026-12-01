@@ -8,9 +8,9 @@ pip install ltn[parser]
 
 ## TPTP
 
-[TPTP](https://tptp.org) is a library of problems for theorem provers, and the text format they are written in. `ltn.parser.tptp` reads its FOF and CNF languages. Evaluation uses fuzzy LTN semantics over a finite grounding domain; high satisfaction is not a classical theorem-proving certificate.
+[TPTP](https://tptp.org) is a library of problems for theorem provers, and the text format they are written in. `ltn.parser.tptp` reads its FOF and CNF languages and a monomorphic subset of TFF with finite typed domains. Evaluation uses fuzzy LTN semantics over finite grounding domains; high satisfaction is not a classical theorem-proving certificate.
 
-The [companion tutorial](../../tutorials/5-parser_and_tptp.ipynb) compares native and parsed formulas using the same custom groundings, then demonstrates training, queries and refutation.
+The [companion tutorial](../../tutorials/5-parser_and_tptp.ipynb) compares native and parsed formulas using the same custom groundings, then demonstrates training, queries and refutation. The [typed-formula tutorial](../../tutorials/6-typed_formulas.ipynb) adds separate domains and compares native/text values, gradients and learning.
 
 For a small problem:
 
@@ -28,21 +28,21 @@ print(float(grounding.evaluate("mortal(socrates)").tensor))
 
 This prints a truth value close to 1, for example `0.9999988079071045`. The groundings start out random, so the value changes a little from run to run.
 
-`Grounding` gives every symbol a default: constants are trainable embeddings, functions and predicates are MLPs, and propositions are trainable truth values. Replace any of them before training, for example with `grounding.predicates["man"] = ...`. Variables range over the constants of the problem, and also over function terms with `Grounding(problem, herbrand_depth=1)`. If a problem has no constants, give its variables something to range over with `Grounding(problem, extra_individuals=1)` or more.
+`Grounding` gives every symbol a default: constants are trainable embeddings, functions and predicates are MLPs, and propositions are trainable truth values. Replace any of them before training, for example with `grounding.predicates["man"] = ...`. Variables range over the constants of the problem, and also over function terms with `Grounding(problem, herbrand_depth=1)`. If a FOF/CNF problem has no constants, give its variables something to range over with `Grounding(problem, extra_individuals=1)` or more.
 
-By default, every quantified variable uses the same domain, including constants occurring only in conjectures. `evaluate(individuals=...)` replaces that shared domain for one evaluation; it does not assign separate domains to variables or change the domain used by `sat()` and `train()`.
+For FOF/CNF, every quantified variable uses the same domain by default, including constants occurring only in conjectures. `evaluate(individuals=...)` replaces that shared domain for one evaluation; it does not assign separate domains to variables or change the domain used by `sat()` and `train()`.
 
 There is no dedicated `ltn.diag` syntax, but paired quantification can be expressed using a domain of aligned tuples and custom projection functions: `! [XY] : similar(first(XY), second(XY))`. Both projections depend on `XY`, so the predicate evaluates the supplied pairs. The [paired-data example](../../tutorials/5-parser_and_tptp.ipynb#Paired-quantification-with-a-tuple-domain) compares this encoding with native `ltn.diag` using the existing evaluation override.
 
-Separate per-variable domains, guarded quantification with `mask=`, and per-call quantifier `p=` and `stable=` overrides still require the native API. The shared operator objects can be replaced before training. Queries must be closed formulas: use `! [X] : p(X)` rather than `p(X)`.
+TFF type annotations select separate domains as described below. Independent domains for variables of the same type, guarded quantification with `mask=`, and per-call quantifier `p=` and `stable=` overrides still require the native API. The shared operator objects can be replaced before training. Queries must be closed formulas: use `! [X] : p(X)` rather than `p(X)`.
 
-To add a new function when using Herbrand expansion, set both its grounding in `grounding.functions` and its arity in `problem.functions`. Replacing the grounding of an existing function uses its declared arity.
+For FOF/CNF, adding a function used in Herbrand expansion requires both its grounding in `grounding.functions` and its arity in `problem.functions`. TFF functions also need a parsed type declaration giving their argument and result types. Replacing the grounding of an existing function uses its declared signature.
 
 Herbrand terms are evaluated only when a quantified variable needs the domain. Ground formulas and empty axiom selections do not call functions merely to construct unused individuals.
 
 `grounding.train()` calls models in training mode, so custom Dropout and BatchNormalization layers behave as they do during Keras training. Evaluation, `sat()`, and refutation use inference mode; pass `training=True` to `evaluate()` or `sat()` when building your own training loop.
 
-For a custom training loop, `grounding.trainable_variables` collects the trainable constants, propositions and model weights once each. Fixed constants and propositions are excluded.
+For a custom training loop, `grounding.trainable_variables` collects the trainable constants, including anonymous constants supplied in `grounding.domains`, propositions and model weights once each. Fixed constants and propositions are excluded.
 
 `grounding.sat()` aggregates the explicit axioms and the implicit distinctness constraint described below into one truth value, and `grounding.train()` maximizes it. It returns 1 when neither contributes a constraint. A CNF problem usually puts its conjecture in `negated_conjecture` clauses, which are not explicit axioms. To train on every clause, pass `statements=problem.statements`.
 
@@ -52,11 +52,11 @@ With the default stable aggregator, an explicit `$true` axiom has satisfaction a
 
 Ordinary equality, such as `a = b`, defaults to smooth similarity, `exp(-squared_distance(a, b))`, rather than a crisp identity test.
 
-TPTP interprets numbers and distinct objects such as `"Apple"` as themselves. An equation between two of them is true or false according to their values, so `"Apple" != "Microsoft"` and `1/2 = 0.5` are true. These comparisons also work in queries when the literals do not occur in the problem, without adding individuals to the domain. Other uses of a literal, such as `p(2)`, still need a grounding for it.
+For FOF/CNF problems, the reader interprets numbers and distinct objects such as `"Apple"` as themselves. An equation between two of them is true or false according to their values, so `"Apple" != "Microsoft"` and `1/2 = 0.5` are true. These comparisons also work in FOF/CNF queries when the literals do not occur in the problem, without adding individuals to the domain. Other uses of a literal, such as `p(2)`, still need a grounding for it.
 
 In `Problem.values`, distinct objects store their character strings with quotes removed and escaped quotes and backslashes decoded. Constant names retain their original TPTP spelling, and distinct objects remain separate from numeric values.
 
-The default embeddings of numeric literals encode their identities, not their magnitudes or numeric features: `p(2)` does not automatically receive `[2.0]`. Replace the constants and models when grounding actual numeric data. Defined arithmetic symbols such as `$less` and `$sum` are unsupported.
+In FOF/CNF, the default embeddings of numeric literals encode their identities, not their magnitudes or numeric features: `p(2)` does not automatically receive `[2.0]`. Replace the constants and models when grounding actual numeric data. Defined arithmetic symbols such as `$less` and `$sum` are unsupported.
 
 Queries reuse existing numeric groundings by value: if the problem contains `p(1)`, queries such as `p(1.0)` and `p(2/2)` use the same `Constant`, without adding names or individuals to the problem. A query such as `p(2)` still fails unless that value has a grounding.
 
@@ -66,9 +66,42 @@ Equal values such as `1` and `1.0` share one `Constant`. To change their groundi
 
 `sat()` includes the implicit axiom that different interpreted values in the problem are unequal, so that training keeps them apart. This applies even when those values occur only in conjectures, so a problem without explicit axioms can have satisfaction below 1.
 
-LTN evaluates a formula on every combination of the individuals that its variables range over, so a formula with v variables over n individuals builds a tensor with n^v entries. Problems with many constants and variables can run out of memory: about a third of the problems in the TPTP library would need more than a million entries.
+LTN evaluates a formula on every combination of the individuals that its variables range over, so a formula with v variables over n individuals builds a tensor with n^v entries. With different typed domains, the size is the product of their lengths. Problems with many constants and variables can run out of memory: about a third of the problems in the TPTP library would need more than a million entries.
 
 Every call to `grounding.train` builds a new TensorFlow graph, which takes a while on a large problem. If you call it repeatedly, for example to log between calls, `grounding.train(10, reuse_graph=True)` keeps the graph and the optimizer. That also changes the results, because the optimizer's state carries on. An explicit `statements` list matching the default axioms reuses the same graph and optimizer. Use the flag only if you are sure that the graph hasn't changed: a kept graph sees new values of constants and weights, but it silently ignores a new predicate, connective or domain, and the other things listed in the docstring of `Grounding.train`.
+
+### Typed formulas and domains
+
+Monomorphic TFF assigns each symbol one type signature and each quantified variable one individual type. For example, this rule has separate sample and target domains:
+
+```tptp
+tff(sample_type, type, sample: $tType).
+tff(target_type, type, target: $tType).
+tff(matches_type, type, matches: (sample * target) > $o).
+tff(rule, axiom, ! [X: sample] : ? [Y: target] : matches(X,Y)).
+```
+
+The [typed-formula tutorial](../../tutorials/6-typed_formulas.ipynb) supplies the data and predicate for this rule, checks native/text values and gradients, and trains the sample embeddings.
+
+Pass domains to `Grounding(problem, domains={"sample": samples, "target": targets})`, or assign them through `grounding.domains` before evaluation or training. Each value is a list of constant names or closed LTN terms representing individual tensors. A named constant must have the requested type; an undeclared name has the default type `$i`. Anonymous trainable constants in these lists are included in `grounding.trainable_variables`. Lists preserve repeated individuals and their contribution to quantification.
+
+Without an explicit domain, each user type ranges over its declared constants, including declarations without an accompanying axiom. `$i` uses the existing `grounding.domain`; `grounding.domains["$i"]` can override it. `extra_individuals` adds individuals only to `$i`. `grounding.individuals(sort="sample")` returns the sample domain, including any bounded Herbrand terms.
+
+Type names select domains, not tensor shapes. Default groundings still use vectors of `embedding_size`; supply suitable constant tensors and custom predicates/functions for other feature shapes. Individuals in one domain must have compatible shapes for stacking. Different types may have different feature shapes and domain lengths.
+
+`evaluate()`, `sat()`, `train()` and `refute()` use these typed domains. `evaluate(individuals=...)` replaces only the `$i` domain for that evaluation; named types continue to use their configured domains. Queries on a typed problem accept typed binders, such as `! [X: sample] : ...`, and are checked against the problem's declarations without adding symbols or domain members. The standalone `tptp.parse_formula()` function continues to read FOF queries.
+
+Domains are built lazily. For gradients, call `evaluate(..., tape=tape)` or `sat(tape=tape)` inside an active tape; `train()` does this automatically. With `herbrand_depth > 0`, functions receive only individuals of their argument types, and their outputs extend only the result type's domain. Only the domains needed by a quantified formula and their dependencies are constructed. A used domain with no individuals raises `ValueError` naming the type; vacuous quantifiers need no domain. After changing domain membership or replacing its objects, rebuild any retained training graph; assignments to existing trainable tensors remain visible.
+
+The supported type system includes user types, `$i` individuals, `$o` predicate results, typed constants/functions/predicates, and typed quantifiers. `$iType` and `$oType` are accepted aliases. Untyped symbols and variables receive the standard `$i` defaults. Declarations must precede their use; an earlier default signature cannot be changed by a later incompatible declaration. Type declarations stay available as `problem.with_role("type")` but do not contribute to `sat()`.
+
+`$distinct(a,b,c)` is supported as an explicit addition: it expands to pairwise inequalities combined with the configured fuzzy conjunction. Its arguments must have the same type. This does not enable the other TXF extensions.
+
+The TFF subset excludes numeric types and numeric literals, arithmetic operators and conversions, TF1 polymorphism and parameterized types, and TXF constructs such as built-in tuples, Boolean terms, conditionals and local definitions. Higher-order languages remain unsupported. Unsupported constructs raise `NotImplementedError`; malformed syntax and invalid typing raise `SyntaxError`.
+
+Files mixing FOF/CNF and TFF share a type-checked signature in statement order. Numeric literals are excluded from these mixed typed problems too; standalone FOF/CNF retains the interpreted-value behavior above. Finite domains, fuzzy connectives, configured equality and local optimization remain LTN semantics rather than a classical TFF proof procedure.
+
+For pairing, a user type can contain aligned tuple tensors with ordinary projection functions. Two variables with the same type still range independently over the same domain: a type annotation does not select a separate minibatch or overlapping subset for each variable.
 
 ### Files
 
@@ -78,11 +111,11 @@ Every call to `grounding.train` builds a new TensorFlow graph, which takes a whi
 problem = tptp.parse_file("TPTP-v9.3.1/Problems/GRP/GRP001-1.p", root="TPTP-v9.3.1")
 ```
 
-The statements of an included file take the place of its include, every time. So a file that is included twice, for example by the problem and again by one of its axiom files, gives its statements twice, and `sat()` counts them twice.
+The statements of an included file take the place of its include, every time. So a file that is included twice, for example by the problem and again by one of its axiom files, gives its statements twice, and `sat()` counts repeated axioms twice. Repeated identical type declarations are allowed and do not become satisfaction terms.
 
 ### Errors
 
-`tptp.parse` and `tptp.parse_file` raise `SyntaxError` if the text is not valid TPTP, and `NotImplementedError` if it is valid TPTP that the reader doesn't support, such as the `tff` and `thf` languages, or a formula nested too deeply for Python's recursion limit. `tptp.parse` also refuses `include`, which needs `parse_file`, and `parse_file` raises `FileNotFoundError` if it can't find an included file. Queries that need a symbol with no grounding raise `ValueError`; comparisons between two interpreted literals need no grounding.
+`tptp.parse` and `tptp.parse_file` raise `SyntaxError` if the text is not valid TPTP, and `NotImplementedError` if it is valid TPTP that the reader doesn't support, such as excluded TFF constructs, the `thf` language, or a formula nested too deeply for Python's recursion limit. Invalid type declarations and symbol uses also raise `SyntaxError`. `tptp.parse` also refuses `include`, which needs `parse_file`, and `parse_file` raises `FileNotFoundError` if it can't find an included file. Queries that need a symbol with no grounding raise `ValueError`; comparisons between two interpreted literals need no grounding.
 
 Annotations are discarded after their syntax is parsed. Formula data in annotations supports `$fof`, `$cnf` and `$fot`; `$tff` and `$thf` formula data still raises `NotImplementedError`.
 

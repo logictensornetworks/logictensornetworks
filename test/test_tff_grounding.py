@@ -226,6 +226,32 @@ class TestTypedGrounding(unittest.TestCase):
         self.assertGreater(after, before)
         self.assertAlmostEqual(after, expected, places=6)
 
+    def test_type_declarations_do_not_reset_retained_training(self) -> None:
+        grounding, reference = classification(), classification()
+        grounding.train(3, reuse_graph=True)
+        grounding.train(3, reuse_graph=True, statements=grounding.problem.statements)
+        reference.train(6, reuse_graph=True)
+        for actual, expected in zip(
+            grounding.trainable_variables, reference.trainable_variables, strict=True
+        ):
+            np.testing.assert_allclose(actual.numpy(), expected.numpy(), rtol=1e-6, atol=1e-8)
+
+    def test_untyped_named_individuals_cannot_enter_custom_sorts(self) -> None:
+        grounding = Grounding(tptp.parse("tff(s, type, sample: $tType)."), extra_individuals=1)
+        grounding.domains["sample"] = ["_individual0"]
+        with self.assertRaisesRegex(ValueError, "sample|\\$i"):
+            grounding.individuals(sort="sample")
+
+    def test_repeated_domain_rows_keep_weight_but_not_duplicate_parameters(self) -> None:
+        grounding = classification()
+        repeated = grounding.domains["sample"][0]
+        grounding.domains["sample"].append(repeated)
+        with tf.GradientTape() as tape:
+            actual = grounding.evaluate(grounding.problem.with_role("axiom")[0].formula, tape=tape)
+            expected = native_classification(grounding, tape)
+        tf.debugging.assert_near(actual.tensor, expected.tensor)
+        self.assertEqual(sum(p is repeated.tensor for p in grounding.trainable_variables), 1)
+
     def test_distinct_uses_configured_fuzzy_connectives(self) -> None:
         problem = tptp.parse("""
             tff(s, type, sample: $tType).
@@ -247,6 +273,26 @@ class TestTypedGrounding(unittest.TestCase):
 
 
 class TestTypedHerbrandDomains(unittest.TestCase):
+    def test_empty_argument_domain_does_not_evaluate_other_arguments(self) -> None:
+        for arguments in ("empty * side", "side * empty"):
+            with self.subTest(arguments=arguments):
+                problem = tptp.parse(f"""
+                    tff(e, type, empty: $tType).
+                    tff(s, type, side: $tType).
+                    tff(t, type, target: $tType).
+                    tff(b_t, type, b: side).
+                    tff(c_t, type, c: target).
+                    tff(f_t, type, f: ({arguments}) > target).
+                    tff(g_t, type, g: side > side).
+                """)
+                grounding = Grounding(problem, herbrand_depth=2)
+
+                def unused(values: tf.Tensor) -> tf.Tensor:
+                    raise AssertionError("An empty product does not need generated side terms")
+
+                grounding.functions["g"] = ltn.Function.Lambda(unused)
+                self.assertEqual(grounding.individuals(sort="target"), [grounding.constants["c"]])
+
     def test_functions_receive_only_their_argument_sorts(self) -> None:
         problem = tptp.parse("""
             tff(s, type, sample: $tType).

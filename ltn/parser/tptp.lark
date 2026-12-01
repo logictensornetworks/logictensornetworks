@@ -1,8 +1,8 @@
-// TPTP FOF and CNF for logictensornetworks#26, for lark's LALR parser and contextual lexer.
+// TPTP FOF, CNF and monomorphic TFF, for lark's LALR parser and contextual lexer.
 //
 // Rule and token names are those of the official grammar, SyntaxBNF v9.3.1.6 in
 // https://github.com/TPTPWorld/SyntaxBNF, so that the two can be read side by side. This file has
-// its syntactic rules (::=) for FOF and CNF. Differences:
+// its syntactic rules (::=) for FOF and CNF, plus monomorphic TFF typing. Differences:
 //
 // - tptp.py applies the semantic rules (:==), such as the list of roles.
 // - Rules that only rename another rule are merged, for example <constant> and <functor>.
@@ -14,15 +14,17 @@
 // - The other languages are valid TPTP that the reader refuses, so it stops as soon as it sees one
 //   of them. The rules named unsupported_... are where that happens.
 // - An include is read here, and tptp.py reads the file it names.
+// - TFF includes $distinct explicitly; other TXF extensions and polymorphic types are refused.
 
 // ------------------------------------------------------------------------------------- Files
 
 tptp_file: _tptp_input*
-_tptp_input: fof_annotated | cnf_annotated | include | unsupported_language "("
+_tptp_input: fof_annotated | cnf_annotated | tff_annotated | include | unsupported_language "("
 
 fof_annotated: "fof" "(" name "," formula_role "," fof_formula annotations? ")" "."
 cnf_annotated: "cnf" "(" name "," formula_role "," cnf_formula annotations? ")" "."
-!unsupported_language: "tff" | "thf" | "tcf" | "tpi"
+tff_annotated: "tff" "(" name "," formula_role "," tff_formula annotations? ")" "."
+!unsupported_language: "thf" | "tcf" | "tpi"
 
 // <file_name> is an <atomic_word>. The last <name> is a <space_name>, which tptp.py refuses.
 include: INCLUDE "(" plain_word ("," formula_selection ("," name)?)? ")" "."
@@ -81,6 +83,70 @@ fof_formula_tuple: "[" (fof_logic_formula ("," fof_logic_formula)*)? "]"
             | "~" fof_atomic_formula         -> negation
             | "~" "(" fof_atomic_formula ")" -> negation
             | fof_infix_unary
+
+// -------------------------------------------------------------------------- Monomorphic TFF
+
+?tff_formula: tff_logic_formula | tff_atom_typing
+?tff_logic_formula: tff_binary_pair | tff_or_formula | tff_and_formula | tff_unit_formula
+tff_binary_pair: tff_unit_formula NONASSOC_CONNECTIVE tff_unit_formula -> fof_binary_pair
+tff_or_formula: tff_unit_formula ("|" tff_unit_formula)+ -> fof_or_formula
+tff_and_formula: tff_unit_formula ("&" tff_unit_formula)+ -> fof_and_formula
+?tff_unit_formula: tff_quantified_formula | tff_atomic_formula | "(" tff_logic_formula ")"
+                 | "~" tff_unit_formula -> negation
+                 | tff_term "!=" tff_term -> fof_infix_unary
+                 | unsupported_type_quantifier "["
+tff_quantified_formula: FOF_QUANTIFIER "[" tff_variable_list "]" ":" tff_unit_formula
+tff_variable_list: tff_variable ("," tff_variable)*
+tff_variable: UPPER_WORD (":" tff_atomic_type)?
+
+?tff_atomic_formula: tff_plain_term -> fof_plain_atomic_formula
+                   | tff_term "=" tff_term -> fof_defined_infix_formula
+                   | tff_true_formula
+                   | tff_false_formula
+                   | tff_distinct
+                   | tff_unsupported_term
+                   | UPPER_WORD -> variable
+                   | unsupported_tuple_start _tff_arguments? "]"
+!tff_true_formula: "$true" ("(" _tff_arguments ")")? -> true_formula
+!tff_false_formula: "$false" ("(" _tff_arguments ")")? -> false_formula
+tff_distinct: "$distinct" "(" _tff_arguments ")"
+
+?tff_term: tff_plain_term
+         | tff_unsupported_term
+         | NUMBER -> defined_term
+         | DISTINCT_OBJECT -> defined_term
+         | UPPER_WORD -> variable
+         | unsupported_tuple_start _tff_arguments? "]"
+tff_plain_term: plain_word ("(" _tff_arguments ")")? -> fof_plain_term
+tff_unsupported_term: (DOLLAR_WORD | DOLLAR_DOLLAR_WORD | BACK_QUOTED) ("(" _tff_arguments ")")?
+                    | unsupported_txf_functor "("
+_tff_arguments: tff_argument ("," tff_argument)*
+?tff_argument: tff_term
+             | tff_term unsupported_boolean_argument_operator tff_term
+             | "(" tff_logic_formula ")" -> unsupported_boolean_argument
+             | "~" tff_unit_formula -> unsupported_boolean_argument
+             | tff_quantified_formula -> unsupported_boolean_argument
+!unsupported_boolean_argument_operator: "=" | "!=" | "&" | "|" | NONASSOC_CONNECTIVE
+!unsupported_txf_functor: "$ite" | "$let" | "$ite_t" | "$ite_f" | "$let_tt" | "$let_tf" | "$let_ft" | "$let_ff"
+!unsupported_type_quantifier: "!>" | "?*"
+unsupported_tuple_start: "["
+
+?tff_atom_typing: tff_typeable_atom ":" tff_top_level_type -> type_declaration
+                | "(" tff_atom_typing ")"
+?tff_typeable_atom: plain_word | DOLLAR_WORD | DOLLAR_DOLLAR_WORD
+?tff_top_level_type: tff_atomic_type | tff_non_atomic_type
+?tff_non_atomic_type: tff_mapping_type | "(" tff_non_atomic_type ")"
+                    | unsupported_type_quantifier "["
+?tff_atomic_type: plain_word -> atomic_type
+                | DOLLAR_WORD -> atomic_type
+                | UPPER_WORD -> unsupported_type_variable
+                | "(" tff_atomic_type ")"
+                | plain_word "(" tff_type_arguments ")" -> unsupported_type_application
+                | unsupported_tuple_start tff_type_arguments? "]"
+tff_type_arguments: tff_atomic_type ("," tff_atomic_type)*
+tff_mapping_type: tff_unitary_type ">" tff_atomic_type
+?tff_unitary_type: tff_atomic_type | "(" tff_xprod_type ")"
+tff_xprod_type: tff_unitary_type "*" tff_atomic_type ("*" tff_atomic_type)*
 
 // ------------------------------------------------------------------------------- Annotations
 
