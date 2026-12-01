@@ -157,13 +157,19 @@ class Problem:
     """The statements of a problem, its symbols with their arities, and how to read a query.
 
     `values` holds the constants that a syntax interprets as themselves, such as TPTP's numbers and
-    distinct objects. Two of them are the same individual if their values are equal, and different
-    individuals otherwise. Collected from `Fn.value`, or supplied by the syntax.
+    distinct objects. Within each sort, equal values denote the same individual and different
+    values denote different individuals. Collected from `Fn.value`, or supplied by the syntax.
     `interpret_constant`, if supplied, recognizes values of manually added grounding names;
     it returns None for uninterpreted names.
 
-    Typed statements populate `types` and `signatures` in declaration/use order. `validate_formula`
-    checks subsequent queries against that signature without changing it."""
+    Typed statements populate `types` and `signatures` in declaration/use order. Typed formulas
+    need explicit symbol signatures and variable sorts. A reader may specialize `_prepare_formula`
+    to supply its language's defaults before validation. `prepare_formula` applies that same policy
+    to queries without changing the problem's signature.
+
+    The common tree uses `$i`, `$o` and `$tType` as its individual, truth and type-declaration
+    markers. Other sort names and literal values are opaque to it; a statement's `language` is
+    metadata, not a choice of validation rules."""
 
     statements: list[Statement]
     parse_formula: Callable[[str], object]
@@ -171,32 +177,31 @@ class Problem:
     functions: dict[str, int] = dataclasses.field(default_factory=dict)
     values: dict[str, object] = dataclasses.field(default_factory=dict)
     interpret_constant: Callable[[str], object | None] | None = None
-    typed: bool = dataclasses.field(default=False, init=False)
+    typed: bool = dataclasses.field(default=False, kw_only=True)
     types: set[str] = dataclasses.field(default_factory=lambda: {"$i"}, init=False)
     signatures: dict[str, Signature] = dataclasses.field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
-        self.typed = any(
-            statement.language == "tff" or isinstance(statement.formula, TypeDecl)
-            for statement in self.statements
-        )
+        self.typed = self.typed or any(isinstance(s.formula, TypeDecl) for s in self.statements)
+        statements = []
         for statement in self.statements:
             try:
-                if isinstance(statement.formula, TypeDecl):
-                    self._declare(statement.formula)
-                    continue
-                if self.typed:
-                    self._validate_formula(statement.formula, self.signatures)
-                self._collect(statement.formula)
+                formula = statement.formula
+                if isinstance(formula, TypeDecl):
+                    self._declare(formula)
+                else:
+                    if self.typed:
+                        formula = self._prepare_formula(formula, self.signatures)
+                        self._validate_formula(formula, self.signatures)
+                    self._collect(formula)
+                    if self.typed:
+                        formula = lower_distinct(formula)
+                statements.append(dataclasses.replace(statement, formula=formula))
             except (SyntaxError, NotImplementedError) as error:
                 if statement.source is not None:
                     raise type(error)(f"In {statement.source}: {error}") from None
                 raise
-        if self.typed:
-            self.statements = [
-                dataclasses.replace(statement, formula=lower_distinct(statement.formula))
-                for statement in self.statements
-            ]
+        self.statements = statements
 
     def _declare(self, declaration: TypeDecl) -> None:
         name, signature = declaration.name, declaration.signature
@@ -224,15 +229,25 @@ class Problem:
     def _check_sort(self, sort: str) -> None:
         if sort in ("$o", "$tType"):
             raise NotImplementedError(f"Variables and arguments of type {sort} are not supported.")
-        if sort in ("$int", "$rat", "$real"):
-            raise NotImplementedError(f"The numeric type {sort} is not supported.")
         if sort not in self.types:
             raise SyntaxError(f"The type {sort} has not been declared.")
 
     def validate_formula(self, formula: object) -> None:
         """Check a typed query against this problem without extending its signature."""
+        self.prepare_formula(formula)
+
+    def prepare_formula(self, formula: object) -> object:
+        """Apply the reader's policy, validate and lower a query without changing the problem."""
         if self.typed:
-            self._validate_formula(formula, dict(self.signatures))
+            signatures = dict(self.signatures)
+            formula = self._prepare_formula(formula, signatures)
+            self._validate_formula(formula, signatures)
+            return lower_distinct(formula)
+        return formula
+
+    def _prepare_formula(self, formula: object, signatures: dict[str, Signature]) -> object:
+        """Readers may complete a formula and its working signature before type checking."""
+        return formula
 
     def _validate_formula(self, formula, signatures: dict[str, Signature]) -> None:
         def infer(f, environment: dict[str, str]) -> str:
@@ -242,14 +257,6 @@ class Problem:
                 if f.name not in environment:
                     raise SyntaxError(f"Free variable {f.name} is not bound.")
                 return environment[f.name]
-            if isinstance(f, Fn) and not f.args:
-                value = f.value
-                if value is None and self.interpret_constant is not None:
-                    value = self.interpret_constant(f.name)
-                if value is not None:
-                    if isinstance(value, tuple) and value[0] == "number":
-                        raise NotImplementedError("Numeric literals in TFF are not supported.")
-                    return "$i"
             if isinstance(f, Distinct) or (isinstance(f, Atom) and f.pred == "="):
                 if not f.args or (isinstance(f, Atom) and len(f.args) != 2):
                     raise SyntaxError("Equality needs two terms; distinct needs at least one.")
@@ -263,8 +270,9 @@ class Problem:
                 name = f.name if isinstance(f, Fn) else f.pred
                 if name in self.types:
                     raise SyntaxError(f"The type {name} cannot be used as a term or predicate.")
-                result = "$i" if isinstance(f, Fn) else "$o"
-                signature = signatures.setdefault(name, Signature(("$i",) * len(f.args), result))
+                if name not in signatures:
+                    raise SyntaxError(f"The symbol {name} has no type signature.")
+                signature = signatures[name]
                 if (signature.result == "$o") != isinstance(f, Atom):
                     raise SyntaxError(f"{name} is used as the wrong kind of symbol.")
                 if len(signature.args) != len(f.args):
@@ -278,7 +286,7 @@ class Problem:
             if isinstance(f, Truth):
                 return "$o"
             if isinstance(f, Quant):
-                sorts = f.sorts or ("$i",) * len(f.vars)
+                sorts = f.sorts
                 if len(sorts) != len(f.vars) or len(set(f.vars)) != len(f.vars):
                     raise SyntaxError(
                         "Quantified variables must be distinct and have one type each."

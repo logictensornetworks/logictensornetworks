@@ -29,7 +29,6 @@ from ltn.parser.tree import (
     Truth,
     Var,
     free_vars,
-    lower_distinct,
 )
 
 
@@ -73,9 +72,9 @@ class Grounding:
     $i individuals. Trainable constants supplied directly in `domains` are optimized too.
 
     Constants that the problem interprets as themselves, such as TPTP's numbers and distinct
-    objects, are one individual if their values are equal, so they share a grounding. An equation
-    between two of them is true or false according to their values, and `sat` includes the
-    implicit axiom that different values are unequal."""
+    objects, share a grounding when their values and sorts are equal. An equation between two
+    of them is true or false according to their values, and `sat` includes the implicit axiom
+    that different values within each sort are unequal."""
 
     def __init__(
         self,
@@ -97,18 +96,18 @@ class Grounding:
         }
         for name in names:
             value = problem.values.get(name)
-            if value in by_value:  # an equal value is the same individual
-                self.constants[name] = by_value[value]
+            sort = self._constant_sort(name)
+            key = sort, value
+            if key in by_value:  # equal values in one sort are the same individual
+                self.constants[name] = by_value[key]
                 continue
             self.constants[name] = ltn.Constant(tf.random.uniform([d]), trainable=True)
-            signature = problem.signatures.get(name)
-            sort = signature.result if signature is not None else "$i"
             if sort == "$i":
                 self.domain.append(name)
             else:
                 self.domains[sort].append(name)
             if value is not None:
-                by_value[value] = self.constants[name]
+                by_value[key] = self.constants[name]
         if domains is not None:
             self.domains.update({sort: list(values) for sort, values in domains.items()})
         self._check_domains()
@@ -317,8 +316,7 @@ class Grounding:
             formula = self.problem.parse_formula(formula)
         try:
             if self.problem.typed:
-                self.problem.validate_formula(formula)
-                formula = lower_distinct(formula)
+                formula = self.problem.prepare_formula(formula)
             return self._eval(formula, {}, make_variable, training)
         except RecursionError:
             raise NotImplementedError(
@@ -460,6 +458,10 @@ class Grounding:
             step()
         return float(self.sat()), float(self.evaluate(formula).tensor)
 
+    def _constant_sort(self, name: str) -> str:
+        signature = self.problem.signatures.get(name)
+        return signature.result if signature is not None else "$i"
+
     def _check_value_aliases(self) -> None:
         """Reject replacements or added names that split one interpreted value's grounding."""
         self._check_domains()
@@ -473,8 +475,9 @@ class Grounding:
                     continue
             else:
                 continue
-            if value in by_value:
-                other_name, other_constant = by_value[value]
+            key = self._constant_sort(name), value
+            if key in by_value:
+                other_name, other_constant = by_value[key]
                 if constant is not other_constant:
                     raise ValueError(
                         f"The constants {other_name} and {name} have the same interpreted value "
@@ -482,29 +485,34 @@ class Grounding:
                         "or update their shared tensor with assign()."
                     )
             else:
-                by_value[value] = name, constant
+                by_value[key] = name, constant
 
     def _distinct_values(self, *, training: bool = False) -> ltn.core.Formula | None:
-        """The implicit axiom that different values are unequal, as one formula: for every pair of
-        individuals with different values, they are not equal. None if there are fewer than two."""
-        names, seen = [], set()
+        """Different values within each sort are unequal, aggregated over all such pairs."""
+        by_sort, seen = {}, set()
         for name, value in self.problem.values.items():
-            if value not in seen:  # one name for each value, the one that has the grounding
-                seen.add(value)
-                names.append(name)
-        if len(names) < 2:
+            sort = self._constant_sort(name)
+            key = sort, value
+            if key not in seen:  # one name for each value within its sort
+                seen.add(key)
+                by_sort.setdefault(sort, []).append(name)
+        groups = [names for names in by_sort.values() if len(names) > 1]
+        if not groups:
             return None
         self._check(self.predicates, {"=": 2}, "=", 2, "predicate")
-        for name in names:
-            self._check(self.constants, self.problem.functions, name, 0, "constant")
-        k = len(names)
-        values = tf.stack([self.constants[name].tensor for name in names])
-        # Excluded self-pairs can have undefined gradients in custom equality or negation.
-        pairs = tf.where(tf.logical_not(tf.eye(k, dtype=tf.bool)))
-        left = ltn.Variable("DistinctLeft", tf.gather(values, pairs[:, 0]))
-        right = ltn.Variable("DistinctRight", tf.gather(values, pairs[:, 1]))
-        equal = self.predicates["="](ltn.diag(left, right), training=training)
-        unequal = self.Not(equal).tensor
+        inequalities = []
+        for names in groups:
+            for name in names:
+                self._check(self.constants, self.problem.functions, name, 0, "constant")
+            k = len(names)
+            values = tf.stack([self.constants[name].tensor for name in names])
+            # Excluded self-pairs can have undefined gradients in custom equality or negation.
+            pairs = tf.where(tf.logical_not(tf.eye(k, dtype=tf.bool)))
+            left = ltn.Variable("DistinctLeft", tf.gather(values, pairs[:, 0]))
+            right = ltn.Variable("DistinctRight", tf.gather(values, pairs[:, 1]))
+            equal = self.predicates["="](ltn.diag(left, right), training=training)
+            inequalities.append(self.Not(equal).tensor)
+        unequal = inequalities[0] if len(inequalities) == 1 else tf.concat(inequalities, axis=0)
         return ltn.core.Formula(self.quantifiers["!"].aggreg_op(unequal, axis=0), [])
 
     def _variable(
@@ -565,7 +573,12 @@ class Grounding:
                         )
                         values = itertools.chain(values, added)
                     name = next(
-                        (alias for alias, value in values if value == f.value),
+                        (
+                            alias
+                            for alias, value in values
+                            if value == f.value
+                            and self._constant_sort(alias) == self._constant_sort(name)
+                        ),
                         name,
                     )
                 self._check(self.constants, self.problem.functions, name, 0, "constant")
@@ -603,8 +616,7 @@ class Grounding:
             if self.problem.typed:
                 bound = {}
                 labels = {variable.label for variable in env.values()}
-                sorts = f.sorts or ("$i",) * len(f.vars)
-                for name, sort in zip(f.vars, sorts, strict=True):
+                for name, sort in zip(f.vars, f.sorts, strict=True):
                     if name not in free:
                         continue
                     label, suffix = name, 0

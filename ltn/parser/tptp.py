@@ -37,7 +37,6 @@ from ltn.parser.tree import (
     TypeDecl,
     Var,
     free_vars,
-    lower_distinct,
 )
 
 # The grammar lists `unknown` as a role, but calls it an error situation.
@@ -328,17 +327,58 @@ def parse_file(path, root=None) -> Problem:
     return _guarded(lambda: _problem(statements))
 
 
+class _TFFProblem(Problem):
+    """TPTP defaults and exclusions, applied before the shared monomorphic type checks."""
+
+    def _check_sort(self, sort: str) -> None:
+        if sort in ("$int", "$rat", "$real"):
+            raise NotImplementedError(f"The numeric type {sort} is not supported.")
+        super()._check_sort(sort)
+
+    def _prepare_formula(self, formula: object, signatures: dict[str, Signature]) -> object:
+        def prepare(f):
+            if isinstance(f, (Fn, Atom)):
+                name = f.name if isinstance(f, Fn) else f.pred
+                if isinstance(f, Fn) and not f.args:
+                    value = f.value if f.value is not None else _value(name)
+                    if value is not None:
+                        if isinstance(value, tuple) and value[0] == "number":
+                            raise NotImplementedError("Numeric literals in TFF are not supported.")
+                        # Interpreted objects have TPTP's individual type, even in supplied ASTs.
+                        literal_type = Signature((), "$i")
+                        if signatures.setdefault(name, literal_type) != literal_type:
+                            raise SyntaxError(f"The literal {name} must have type $i.")
+                if not (isinstance(f, Atom) and f.pred == "="):
+                    result = "$i" if isinstance(f, Fn) else "$o"
+                    signatures.setdefault(name, Signature(("$i",) * len(f.args), result))
+                return dataclasses.replace(f, args=tuple(prepare(arg) for arg in f.args))
+            if isinstance(f, Distinct):
+                return Distinct(tuple(prepare(arg) for arg in f.args))
+            if isinstance(f, Quant):
+                return Quant(f.kind, f.vars, prepare(f.body), f.sorts or ("$i",) * len(f.vars))
+            if isinstance(f, Not):
+                return Not(prepare(f.arg))
+            if isinstance(f, BinOp):
+                return BinOp(f.op, prepare(f.left), prepare(f.right))
+            if isinstance(f, Chain):
+                return Chain(f.op, tuple(prepare(arg) for arg in f.args))
+            return f
+
+        return prepare(formula)
+
+
 def _problem(statements: list[Statement]) -> Problem:
-    problem = Problem(statements, parse_formula, interpret_constant=_value)
-    if problem.typed:
+    if any(statement.language == "tff" for statement in statements):
+        problem = _TFFProblem(statements, parse_formula, interpret_constant=_value, typed=True)
 
         def typed_query(text: str):
             formula = _guarded(lambda: _read(text, "tff_logic_formula"))
-            _guarded(lambda: problem.validate_formula(formula))
-            return _guarded(lambda: _interpret_query_equalities(lower_distinct(formula)))
+            formula = _guarded(lambda: problem.prepare_formula(formula))
+            return _guarded(lambda: _interpret_query_equalities(formula))
 
         problem.parse_formula = typed_query
-    return problem
+        return problem
+    return Problem(statements, parse_formula, interpret_constant=_value)
 
 
 def _statements(path: pathlib.Path, root, cache: dict, including: tuple) -> list[Statement]:

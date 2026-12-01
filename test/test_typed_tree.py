@@ -28,6 +28,83 @@ def explicit_problem(*formulas: object) -> Problem:
 
 
 class TestTypedTree(unittest.TestCase):
+    def literal_problem(self, literals: list[tuple[str, str, int]]) -> Problem:
+        """Declare opaque literal identities in two domains with different feature shapes."""
+        return Problem(
+            [
+                declaration("left", (), "$tType"),
+                declaration("right", (), "$tType"),
+                *(declaration(name, (), sort) for name, sort, _ in literals),
+                *(
+                    Statement(
+                        name,
+                        "conjecture",
+                        Atom("=", (Fn(name, value=("opaque", value)), Fn(name))),
+                    )
+                    for name, _, value in literals
+                ),
+            ],
+            lambda name: Atom("=", (Fn(name), Fn(name))),
+        )
+
+    def test_literal_identity_is_scoped_to_its_sort(self) -> None:
+        problem = self.literal_problem([("a", "left", 1), ("alias", "left", 1), ("b", "right", 1)])
+        grounding = Grounding(problem)
+        self.assertIs(grounding.constants["a"], grounding.constants["alias"])
+        self.assertIsNot(grounding.constants["a"], grounding.constants["b"])
+        self.assertEqual(grounding.domains, {"left": ["a"], "right": ["b"]})
+        grounding.constants["a"] = grounding.constants["alias"] = ltn.Constant([0.2, 0.4], True)
+        grounding.constants["b"] = ltn.Constant([0.8], True)
+        self.assertEqual(len(grounding.trainable_variables), 2)
+        self.assertEqual(float(grounding.sat()), 1.0)
+        grounding.constants["alias"] = ltn.Constant([0.2, 0.4], True)
+        with self.assertRaisesRegex(ValueError, "same interpreted value"):
+            grounding.sat()
+
+    def test_implicit_distinctness_compares_only_within_each_sort(self) -> None:
+        problem = self.literal_problem(
+            [
+                ("a", "left", 1),
+                ("b", "left", 2),
+                ("e", "left", 5),
+                ("c", "right", 3),
+                ("d", "right", 4),
+            ]
+        )
+        grounding = Grounding(problem)
+        for name, tensor in zip(
+            ("a", "b", "e", "c", "d"),
+            ([0.2, 0.4], [0.7, -0.2], [0.9, 0.8], [0.5], [1.2]),
+            strict=True,
+        ):
+            grounding.constants[name] = ltn.Constant(tensor, True)
+        with tf.GradientTape(persistent=True) as tape:
+            actual = grounding.sat(tape=tape)
+            inequalities = [
+                grounding.Not(
+                    grounding.predicates["="]([grounding.constants[a], grounding.constants[b]])
+                ).tensor
+                for a, b in (
+                    ("a", "b"),
+                    ("a", "e"),
+                    ("b", "a"),
+                    ("b", "e"),
+                    ("e", "a"),
+                    ("e", "b"),
+                    ("c", "d"),
+                    ("d", "c"),
+                )
+            ]
+            distinct = ltn.core.Formula(
+                grounding.quantifiers["!"].aggreg_op(tf.stack(inequalities), axis=0), []
+            )
+            expected = grounding.aggregator([distinct])
+        tf.debugging.assert_near(actual, expected.tensor)
+        for parameter in grounding.trainable_variables:
+            gradient = tape.gradient(actual, parameter)
+            self.assertIsNotNone(gradient)
+            tf.debugging.assert_near(gradient, tape.gradient(expected.tensor, parameter))
+
     def test_language_metadata_does_not_select_typing_policy(self) -> None:
         formula = Atom("p", (Fn("one", value=("number", 1)),))
         problem = Problem([Statement("fact", "axiom", formula, language="tff")], lambda _: formula)
