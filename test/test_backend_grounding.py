@@ -141,6 +141,67 @@ class TestTorchGrounding(unittest.TestCase):
                 assert list(model.parameters())
         """)
 
+    def test_supplied_optimizer_does_not_update_fixed_native_constants(self) -> None:
+        self.run_torch("""
+            for role in ("axiom", "conjecture"):
+                g = Grounding(tptp.parse(f"fof(rule,{role},p(a,b))."),embedding_size=1)
+                fixed = torch.nn.Parameter(torch.tensor([0.2]))
+                g.constants["a"] = ltn.Constant(fixed,False)
+                g.constants["b"] = ltn.Constant([0.4],True)
+                learned = g.constants["b"].tensor
+                g.predicates["p"] = ltn.Predicate.Lambda(
+                    lambda args:torch.sigmoid(args[0][:,0]+args[1][:,0]))
+                # A supplied optimizer can retain a parameter after its LTN value is frozen.
+                optimizer = torch.optim.SGD([fixed,learned],lr=0.1,weight_decay=0.01)
+                fixed.grad = torch.ones_like(fixed)
+                before = learned.detach().clone()
+                if role == "axiom":
+                    g.train(1,optimizer=optimizer)
+                    assert learned.item() > before.item()
+                else:
+                    g.refute("p(a,b)",steps=1,optimizer=optimizer)
+                    assert learned.item() < before.item()
+                torch.testing.assert_close(fixed,torch.tensor([0.2]))
+                assert fixed.grad is None
+                g.constants["b"] = ltn.Constant(learned,False)
+                assert g.trainable_variables == []
+                before = learned.detach().clone()
+                fixed.grad = torch.ones_like(fixed)
+                learned.grad = torch.ones_like(learned)
+                if role == "axiom":
+                    g.train(1,optimizer=optimizer)
+                else:
+                    g.refute("p(a,b)",steps=1,optimizer=optimizer)
+                torch.testing.assert_close(fixed,torch.tensor([0.2]))
+                torch.testing.assert_close(learned,before)
+                assert fixed.grad is None and learned.grad is None
+        """)
+
+    def test_fixed_propositions_keep_external_autograd_history(self) -> None:
+        self.run_torch("""
+            g = Grounding(tptp.parse("fof(rule,axiom,p & q)."))
+            fixed = torch.nn.Parameter(torch.tensor(0.2))
+            g.propositions["p"] = ltn.Proposition(fixed,False)
+            learned = g.propositions["q"].tensor
+            external = fixed.square()
+            before = learned.detach().clone()
+            g.train(1,optimizer=torch.optim.SGD(g.trainable_variables,lr=0.1))
+            assert learned.item() > before.item()
+            torch.testing.assert_close(fixed,torch.tensor(0.2))
+            fixed.grad = None
+            external.backward()
+            torch.testing.assert_close(fixed.grad,torch.tensor(0.4))
+            g.propositions["q"] = ltn.Proposition(learned,False)
+            assert g.trainable_variables == []
+            external = fixed.square()
+            before = learned.detach().clone()
+            g.train(1,optimizer=torch.optim.SGD([fixed,learned],lr=0.1))
+            torch.testing.assert_close(fixed,torch.tensor(0.2))
+            torch.testing.assert_close(learned,before)
+            external.backward()
+            torch.testing.assert_close(fixed.grad,torch.tensor(0.4))
+        """)
+
     def test_model_modes_are_restored_and_refutation_uses_inference(self) -> None:
         self.run_torch("""
             g = Grounding(tptp.parse("fof(rule,axiom, ![X]:p(X))."),extra_individuals=2)

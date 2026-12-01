@@ -15,19 +15,21 @@ if TYPE_CHECKING:
 def _update(
     grounding: Grounding, loss: torch.Tensor, optimizer: torch.optim.Optimizer | None
 ) -> torch.optim.Optimizer | None:
-    if optimizer is None:
-        # Lazy custom modules can register their parameters during the first forward pass.
-        params = grounding.trainable_variables
-        if params:
-            optimizer = torch.optim.Adam(params, lr=0.01)
+    # Collect after the forward pass, including lazy models but excluding explicitly fixed leaves.
+    params = grounding.trainable_variables
+    if optimizer is None and params:
+        optimizer = torch.optim.Adam(params, lr=0.01)
     if optimizer is not None:
         optimizer.zero_grad(set_to_none=True)
-        if loss.requires_grad:
-            loss.backward()
+        if loss.requires_grad and params:
+            loss.backward(inputs=params)
             optimizer.step()
             with torch.no_grad():
                 for proposition in grounding.propositions.values():
-                    if proposition.tensor.requires_grad:
+                    if (
+                        getattr(proposition, "_trainable", True)
+                        and proposition.tensor.requires_grad
+                    ):
                         proposition.tensor.clamp_(0.0, 1.0)
     return optimizer
 
