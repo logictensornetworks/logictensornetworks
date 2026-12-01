@@ -1,5 +1,6 @@
 """Monomorphic TFF syntax, typing, scoped queries and include behavior."""
 
+import fractions
 import pathlib
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ import pytest
 
 pytest.importorskip("lark")
 from ltn.parser import tptp
-from ltn.parser.tree import Atom, Chain, Fn, Not, Truth, Var, free_vars
+from ltn.parser.tree import Atom, Chain, Distinct, Fn, Not, Truth, Var, free_vars
 
 TYPES = """
 tff(person_type, type, person: $tType).
@@ -154,6 +155,63 @@ class TestTFFTypes(unittest.TestCase):
         with self.assertRaises(SyntaxError):
             problem.validate_formula(Atom("owns", (Var("X"), Fn("book"))))
 
+    def test_numeric_ast_queries_reject_values_and_name_aliases(self) -> None:
+        problem = tptp.parse("tff(p_type, type, p: $i > $o).")
+        terms = (
+            Fn("numeric_value", value=("number", fractions.Fraction(1, 2))),
+            Fn("1"),
+            Fn("0.5"),
+            Fn("2/4"),
+        )
+        for term in terms:
+            for formula in (Atom("p", (term,)), Atom("=", (term, term)), Distinct((term,))):
+                with (
+                    self.subTest(formula=formula),
+                    self.assertRaisesRegex(NotImplementedError, "Numeric literals"),
+                ):
+                    problem.validate_formula(formula)
+
+    def test_numeric_queries_are_rejected_before_simplification(self) -> None:
+        problem = tptp.parse("tff(p_type, type, p: $i > $o).")
+        for query in ("p(1)", "1 = 1.0", "1/2 = 0.5", "$distinct(1)"):
+            with (
+                self.subTest(query=query),
+                self.assertRaisesRegex(NotImplementedError, "Numeric literals"),
+            ):
+                problem.parse_formula(query)
+        # Quoted numeric names and distinct objects are still individual terms.
+        problem.validate_formula(Atom("p", (Fn("'1'"),)))
+        self.assertEqual(problem.parse_formula('"one" = "one"'), Truth(True))
+        self.assertEqual(problem.parse_formula('$distinct("one")'), Truth(True))
+
+    def test_query_defaults_are_consistent_and_do_not_persist(self) -> None:
+        problem = tptp.parse(TYPES)
+        before = (
+            set(problem.types),
+            dict(problem.signatures),
+            dict(problem.functions),
+            dict(problem.predicates),
+            dict(problem.values),
+        )
+        for query in ("! [X] : fresh(X)", "fresh(a)", "fresh(a,b)"):
+            with self.subTest(query=query):
+                problem.parse_formula(query)
+        for query in ("(fresh(a) & fresh(a,b))", "fresh(alice)", "(fresh(a) & a = alice)"):
+            with self.subTest(query=query), self.assertRaises(SyntaxError):
+                problem.parse_formula(query)
+        with self.assertRaises(NotImplementedError):
+            problem.parse_formula("(fresh(a) & 1 = 1)")
+        self.assertEqual(
+            (
+                problem.types,
+                problem.signatures,
+                problem.functions,
+                problem.predicates,
+                problem.values,
+            ),
+            before,
+        )
+
     def test_fof_and_cnf_keep_their_existing_query_syntax(self) -> None:
         for text in ("fof(a, axiom, p(a)).", "cnf(a, axiom, p(X))."):
             with self.subTest(text=text):
@@ -262,6 +320,45 @@ class TestTFFFiles(unittest.TestCase):
             (folder / "bad.ax").write_text("tff(a, type, a: missing).", encoding="utf-8")
             (folder / "main.p").write_text("include('bad.ax').", encoding="utf-8")
             with self.assertRaisesRegex(SyntaxError, "bad.ax"):
+                tptp.parse_file(folder / "main.p")
+
+    def test_mixed_files_reject_numeric_literals_in_either_order(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            folder = pathlib.Path(directory)
+            typed = "tff(typed, axiom, $true).\n"
+            included = "include('numeric.ax').\n"
+            for language in ("fof", "cnf"):
+                (folder / "numeric.ax").write_text(
+                    f"{language}(literal, axiom, 1 = 1.0).", encoding="utf-8"
+                )
+                self.assertFalse(tptp.parse_file(folder / "numeric.ax").typed)
+                for text in (typed + included, included + typed):
+                    (folder / "main.p").write_text(text, encoding="utf-8")
+                    with (
+                        self.subTest(language=language, text=text),
+                        self.assertRaisesRegex(NotImplementedError, "numeric.ax: Numeric literals"),
+                    ):
+                        tptp.parse_file(folder / "main.p")
+
+    def test_included_defaults_cannot_be_retyped_by_later_declarations(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            folder = pathlib.Path(directory)
+            (folder / "uses.ax").write_text("fof(fact, axiom, p(a)).", encoding="utf-8")
+            (folder / "types.ax").write_text(
+                "tff(person_type, type, person: $tType).\n"
+                "tff(p_type, type, p: person > $o).\n"
+                "tff(a_type, type, a: person).\n",
+                encoding="utf-8",
+            )
+            (folder / "main.p").write_text(
+                "include('types.ax').\ninclude('uses.ax').\n", encoding="utf-8"
+            )
+            problem = tptp.parse_file(folder / "main.p")
+            self.assertEqual(problem.signatures["p"].args, ("person",))
+            (folder / "main.p").write_text(
+                "include('uses.ax').\ninclude('types.ax').\n", encoding="utf-8"
+            )
+            with self.assertRaisesRegex(SyntaxError, "types.ax: Conflicting type declaration"):
                 tptp.parse_file(folder / "main.p")
 
     def test_mixed_default_typed_and_untyped_statements(self) -> None:
