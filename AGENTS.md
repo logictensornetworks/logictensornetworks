@@ -5,11 +5,11 @@ Guidance for AI coding agents (and humans) working on LTN (Logic Tensor Networks
 ## Setup and commands
 
 The project uses [uv](https://docs.astral.sh/uv/). Dependencies are declared in
-`pyproject.toml` (core, the `examples` extra, and the `dev` group) and locked in `uv.lock`.
+`pyproject.toml` (NumPy core, backend extras, `examples`/`parser` extras, and the `dev`
+group) and locked in `uv.lock`. Select a backend extra explicitly.
 
 ```bash
-uv sync                                    # install dependencies (add --extra examples for examples/,
-                                           # --extra parser for the parser tests)
+uv sync --extra tensorflow --extra parser  # add --extra examples for examples/
 uv run pytest test                         # run the test suite
 uv run pytest test/test_core.py -k name    # run a subset
 uv run ruff check --fix .                  # lint (the rule set is in pyproject.toml)
@@ -23,6 +23,17 @@ After changing dependencies in `pyproject.toml`, run `uv lock` and commit `uv.lo
 
 CI (`.github/workflows/tests.yml`) runs the tests on Python 3.10 to 3.13 with the latest
 TensorFlow, and with TensorFlow 2.15 (the last release with Keras 2), on Linux and macOS.
+Python 3.12 Linux jobs also test Torch-only installations with PyTorch 2.4.1 and latest,
+and cross-backend parity with both frameworks installed. Legacy test files and
+notebooks use TensorFlow directly;
+the Torch-only job runs `test/test_backend*.py` and `test/test_tff.py`.
+
+For Torch development, use `uv sync --extra torch --extra parser` and run
+`LTN_BACKEND=torch uv run pytest test/test_backend*.py test/test_tff.py`. Install both
+backend extras to run parity tests. Select a backend before accessing LTN runtime
+classes, using `ltn.set_backend("torch")` or `LTN_BACKEND=torch`; TensorFlow is the default.
+Backend selection is fixed after the first runtime access. Parsing alone needs only
+the `parser` extra.
 
 ## How to use LTN
 

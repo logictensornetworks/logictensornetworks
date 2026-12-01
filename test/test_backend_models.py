@@ -29,6 +29,35 @@ class TestBackendModels(unittest.TestCase):
             assert 'torch' not in sys.modules
         """)
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("torch") and importlib.util.find_spec("tensorflow"),
+        "Both tensor frameworks are needed for mismatch checks",
+    )
+    def test_foreign_expression_and_model_outputs_are_rejected(self) -> None:
+        for backend in ("tensorflow", "torch"):
+            for construction in ("expression", "model_output"):
+                with self.subTest(backend=backend, construction=construction):
+                    self.run_torch(f"""
+                        import ltn
+                        ltn.set_backend({backend!r})
+                        import tensorflow as tf
+                        import torch
+                        foreign = (
+                            torch.tensor([0.4]) if {backend!r} == 'tensorflow'
+                            else tf.constant([0.4])
+                        )
+                        try:
+                            if {construction!r} == 'expression':
+                                ltn.core.Formula(foreign, [])
+                            else:
+                                predicate = ltn.Predicate.Lambda(lambda values: foreign)
+                                predicate(ltn.Variable('x', [[1.0]]))
+                        except TypeError as error:
+                            assert 'backend' in str(error).lower()
+                        else:
+                            raise AssertionError('A foreign tensor was silently accepted')
+                    """)
+
     @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
     def test_native_modules_broadcast_and_keep_gradients(self) -> None:
         self.run_torch("""
@@ -146,4 +175,93 @@ class TestBackendModels(unittest.TestCase):
             else:
                 raise AssertionError('model did not fail')
             assert model.training and not model.child.training
+        """)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
+    def test_logits_reject_invalid_class_indices(self) -> None:
+        self.run_torch("""
+            import torch
+            import ltn
+
+            class Logits(torch.nn.Module):
+                def forward(self, inputs):
+                    return torch.zeros((inputs[0].shape[0],3))
+            x = ltn.Variable('x',[[0.2],[0.4]])
+            for activation in ('sigmoid','softmax'):
+                predicate = ltn.Predicate.FromLogits(Logits(),activation)
+                for index in (-1,3):
+                    try:
+                        predicate([x,ltn.Constant([index],False)])
+                    except (IndexError,ValueError):
+                        pass
+                    else:
+                        raise AssertionError(f'Invalid class index {index} accepted')
+
+            class MatrixLogits(torch.nn.Module):
+                def forward(self, inputs):
+                    return torch.arange(6,dtype=torch.float32).reshape(1,2,3).expand(
+                        inputs[0].shape[0],-1,-1
+                    )
+            predicate = ltn.Predicate.FromLogits(MatrixLogits(),'sigmoid')
+            chosen = ltn.Constant([1,2],False)
+            torch.testing.assert_close(
+                predicate([x,chosen]).tensor,torch.full((2,),5.0).sigmoid()
+            )
+            empty = ltn.Variable('empty',torch.empty(0,1))
+            assert predicate([empty,chosen]).tensor.shape == (0,)
+        """)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
+    def test_mlp_rejects_wrong_feature_shape(self) -> None:
+        self.run_torch("""
+            import torch
+            import ltn
+
+            wrong_shape = ltn.Variable('flat',torch.ones((2,4)))
+            for model in (ltn.Predicate.MLP([(2,2)]),ltn.Function.MLP([(2,2)],1)):
+                try:
+                    model(wrong_shape)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError('Wrong feature shape silently flattened')
+        """)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
+    def test_quantified_masks_and_empty_model_gradients(self) -> None:
+        self.run_torch("""
+            import torch
+            import ltn
+            from ltn.core import Formula
+
+            weight = torch.nn.Parameter(torch.tensor(0.4))
+            values = torch.arange(24,dtype=torch.float32).reshape(2,3,4)/24
+            x = ltn.Variable('x',torch.zeros(2,1))
+            truth = torch.sigmoid(weight*values)
+            mask = Formula(torch.tensor([[True,False,True],[False,False,True]]),['x','y'])
+            forall = ltn.Wrapper_Quantifier(
+                ltn.fuzzy_ops.Aggreg_pMeanError(p=2,stable=False),'forall'
+            )
+            actual = forall(x,Formula(truth,['x','y','z']),mask=mask)
+            expected = torch.stack([
+                truth[0,0],torch.ones(4),1-((1-truth[:,2]).square().mean(dim=0)).sqrt()
+            ])
+            assert actual.free_vars == ['y','z']
+            torch.testing.assert_close(actual.tensor,expected)
+            grad = torch.autograd.grad(actual.tensor.sum(),weight,retain_graph=True)[0]
+            ref = torch.autograd.grad(expected.sum(),weight)[0]
+            torch.testing.assert_close(grad,ref)
+            assert torch.isfinite(grad)
+            custom = ltn.Wrapper_Quantifier(lambda t,axis:torch.mean(t,dim=axis),'forall')
+            actual = custom(x,Formula(truth,['x','y','z']),mask=mask)
+            expected = torch.stack([truth[0,0],torch.ones(4),truth[:,2].mean(dim=0)])
+            torch.testing.assert_close(actual.tensor,expected)
+
+            model = torch.nn.Linear(1,1)
+            empty = ltn.Variable('empty',torch.zeros(0,1))
+            predicate = ltn.Predicate.Lambda(lambda values:model(values).sigmoid())
+            result = forall(empty,predicate(empty))
+            assert result.tensor == 1
+            grads = torch.autograd.grad(result.tensor,list(model.parameters()))
+            assert all(torch.isfinite(g).all() and (g==0).all() for g in grads)
         """)

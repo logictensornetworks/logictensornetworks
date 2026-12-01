@@ -1,107 +1,145 @@
-from warnings import warn
-
-import tensorflow as tf
-
 """
-Element-wise fuzzy logic operators for tensorflow.
-Supports traditional NumPy/Tensorflow broadcasting.
+Element-wise fuzzy logic operators for the selected tensor backend.
+Supports native tensor broadcasting; aggregators also accept dense boolean masks.
 
 To use in LTN formulas (broadcasting w.r.t. ltn variables appearing in a formula),
-wrap the operator with `ltn.WrapperConnective` or `ltn.WrapperQuantifier`.
+wrap the operator with `ltn.Wrapper_Connective` or `ltn.Wrapper_Quantifier`.
 """
 
+from collections.abc import Callable
+from functools import wraps
+from typing import Any
+from warnings import warn
+
+from ltn import ops
+
 eps = 1e-4
-not_zeros = lambda x: (1 - eps) * x + eps
-not_ones = lambda x: (1 - eps) * x
+
+
+def _check_backend(function: Callable[..., Any]) -> Callable[..., Any]:
+    """Validate inputs before native Python arithmetic can mix tensor frameworks."""
+
+    @wraps(function)
+    def checked(*args: Any, **kwargs: Any) -> Any:
+        ops.check_tensor_backend(args)
+        ops.check_tensor_backend(tuple(kwargs.values()))
+        return function(*args, **kwargs)
+
+    return checked
+
+
+@_check_backend
+def not_zeros(x: Any) -> Any:
+    """Move truth values away from zero without changing their dtype or device."""
+    return (1 - eps) * x + eps
+
+
+@_check_backend
+def not_ones(x: Any) -> Any:
+    """Move truth values away from one without changing their dtype or device."""
+    return (1 - eps) * x
 
 
 class Not_Std:
+    @_check_backend
     def __call__(self, x):
         return 1.0 - x
 
 
 class Not_Godel:
+    @_check_backend
     def __call__(self, x):
-        return tf.cast(tf.equal(x, 0), x.dtype)
+        return ops.cast(ops.equal(x, 0), x.dtype)
 
 
 class And_Min:
+    @_check_backend
     def __call__(self, x, y):
-        return tf.minimum(x, y)
+        return ops.minimum(x, y)
 
 
 class And_Prod:
     def __init__(self, stable=True):
         self.stable = stable
 
+    @_check_backend
     def __call__(self, x, y, stable=None):
         stable = self.stable if stable is None else stable
         if stable:
             x, y = not_zeros(x), not_zeros(y)
-        return tf.multiply(x, y)
+        return ops.multiply(x, y)
 
 
 class And_Luk:
+    @_check_backend
     def __call__(self, x, y):
-        return tf.maximum(x + y - 1.0, 0.0)
+        return ops.maximum(x + y - 1.0, 0.0)
 
 
 class Or_Max:
+    @_check_backend
     def __call__(self, x, y):
-        return tf.maximum(x, y)
+        return ops.maximum(x, y)
 
 
 class Or_ProbSum:
     def __init__(self, stable=True):
         self.stable = stable
 
+    @_check_backend
     def __call__(self, x, y, stable=None):
         stable = self.stable if stable is None else stable
         if stable:
             x, y = not_ones(x), not_ones(y)
-        return x + y - tf.multiply(x, y)
+        return x + y - ops.multiply(x, y)
 
 
 class Or_Luk:
+    @_check_backend
     def __call__(self, x, y):
-        return tf.minimum(x + y, 1.0)
+        return ops.minimum(x + y, 1.0)
 
 
 class Implies_KleeneDienes:
+    @_check_backend
     def __call__(self, x, y):
-        return tf.maximum(1.0 - x, y)
+        return ops.maximum(1.0 - x, y)
 
 
 class Implies_Godel:
+    @_check_backend
     def __call__(self, x, y):
-        return tf.where(tf.less_equal(x, y), tf.ones_like(x), y)
+        return ops.where(ops.less_equal(x, y), ops.ones_like(x), y)
 
 
 class Implies_Reichenbach:
     def __init__(self, stable=True):
         self.stable = stable
 
+    @_check_backend
     def __call__(self, x, y, stable=None):
         stable = self.stable if stable is None else stable
         if stable:
             x, y = not_zeros(x), not_ones(y)
-        return 1.0 - x + tf.multiply(x, y)
+        return 1.0 - x + ops.multiply(x, y)
 
 
 class Implies_Goguen:
     def __init__(self, stable=True):
         self.stable = stable
 
+    @_check_backend
     def __call__(self, x, y, stable=None):
         stable = self.stable if stable is None else stable
         if stable:
             x = not_zeros(x)
-        return tf.where(tf.less_equal(x, y), tf.ones_like(x), tf.divide(y, x))
+        return ops.where(ops.less_equal(x, y), ops.ones_like(x), ops.divide(y, x))
 
 
 class Implies_Luk:
+    @_check_backend
     def __call__(self, x, y):
-        return tf.minimum(1.0 - x + y, 1.0)
+        return ops.minimum(1.0 - x + y, 1.0)
 
 
 class Equiv:
@@ -111,59 +149,117 @@ class Equiv:
         self.and_op = and_op
         self.implies_op = implies_op
 
+    @_check_backend
     def __call__(self, x, y):
         return self.and_op(self.implies_op(x, y), self.implies_op(y, x))
 
 
+def _broadcast_mask(xs: Any, mask: Any) -> Any:
+    """Count every selected element, including dimensions introduced by broadcasting."""
+    return ops.cast(mask, ops.bool) & ops.ones_like(xs, dtype=ops.bool)
+
+
+def _masked_mean(xs: Any, axis: Any, keepdims: bool, mask: Any) -> tuple[Any, Any]:
+    xs = ops.convert_to_tensor(xs)
+    mask = _broadcast_mask(xs, mask)
+    count = ops.reduce_sum(ops.cast(mask, xs.dtype), axis=axis, keepdims=keepdims)
+    total = ops.reduce_sum(ops.where(mask, xs, 0.0), axis=axis, keepdims=keepdims)
+    return ops.divide_no_nan(total, count), count
+
+
+def _masked_power_mean(xs: Any, p: float, axis: Any, keepdims: bool, mask: Any) -> Any:
+    mask = _broadcast_mask(xs, mask)
+    # Mask before powering as well: fractional powers can have infinite derivatives at
+    # excluded zeros even when their contribution to the subsequent sum is zero.
+    xs = ops.where(mask, xs, 1.0)
+    mean, count = _masked_mean(ops.pow(xs, p), axis, keepdims, mask)
+    # The root derivative is infinite at zero. Empty guards must receive a harmless input
+    # before the root, not merely have its result hidden by a subsequent where operation.
+    result = ops.pow(ops.where(count > 0, mean, 1.0), 1 / p)
+    return ops.where(count > 0, result, 0.0)
+
+
 class Aggreg_Min:
-    def __call__(self, xs, axis=None, keepdims=False):
-        return tf.reduce_min(xs, axis=axis, keepdims=keepdims)
+    supports_mask = True
+
+    @_check_backend
+    def __call__(self, xs, axis=None, keepdims=False, *, mask=None):
+        if mask is not None:
+            xs = ops.where(_broadcast_mask(xs, mask), xs, float("inf"))
+        return ops.reduce_min(xs, axis=axis, keepdims=keepdims)
 
 
 class Aggreg_Max:
-    def __call__(self, xs, axis=None, keepdims=False):
-        return tf.reduce_max(xs, axis=axis, keepdims=keepdims)
+    supports_mask = True
+
+    @_check_backend
+    def __call__(self, xs, axis=None, keepdims=False, *, mask=None):
+        if mask is not None:
+            xs = ops.where(_broadcast_mask(xs, mask), xs, -float("inf"))
+        return ops.reduce_max(xs, axis=axis, keepdims=keepdims)
 
 
 class Aggreg_Mean:
-    def __call__(self, xs, axis=None, keepdims=False):
-        return tf.reduce_mean(xs, axis=axis, keepdims=keepdims)
+    supports_mask = True
+
+    @_check_backend
+    def __call__(self, xs, axis=None, keepdims=False, *, mask=None):
+        if mask is not None:
+            return _masked_mean(xs, axis, keepdims, mask)[0]
+        return ops.reduce_mean(xs, axis=axis, keepdims=keepdims)
 
 
 class Aggreg_pMean:
+    supports_mask = True
+
     def __init__(self, p=2, stable=True):
         self.p = p
         self.stable = stable
 
-    def __call__(self, xs, axis=None, keepdims=False, p=None, stable=None):
+    @_check_backend
+    def __call__(self, xs, axis=None, keepdims=False, p=None, stable=None, *, mask=None):
         p = self.p if p is None else p
         stable = self.stable if stable is None else stable
         if stable:
             xs = not_zeros(xs)
-        return tf.pow(tf.reduce_mean(tf.pow(xs, p), axis=axis, keepdims=keepdims), 1 / p)
+        if mask is not None:
+            return _masked_power_mean(xs, p, axis, keepdims, mask)
+        return ops.pow(ops.reduce_mean(ops.pow(xs, p), axis=axis, keepdims=keepdims), 1 / p)
 
 
 class Aggreg_pMeanError:
+    supports_mask = True
+
     def __init__(self, p=2, stable=True):
         self.p = p
         self.stable = stable
 
-    def __call__(self, xs, axis=None, keepdims=False, p=None, stable=None):
+    @_check_backend
+    def __call__(self, xs, axis=None, keepdims=False, p=None, stable=None, *, mask=None):
         p = self.p if p is None else p
         stable = self.stable if stable is None else stable
         if stable:
             xs = not_ones(xs)
-        return 1.0 - tf.pow(
-            tf.reduce_mean(tf.pow(1.0 - xs, p), axis=axis, keepdims=keepdims), 1 / p
+        if mask is not None:
+            return 1.0 - _masked_power_mean(1.0 - xs, p, axis, keepdims, mask)
+        return 1.0 - ops.pow(
+            ops.reduce_mean(ops.pow(1.0 - xs, p), axis=axis, keepdims=keepdims), 1 / p
         )
 
 
 class Aggreg_Prod:
-    def __call__(self, xs, axis=None, keepdims=False):
-        return tf.reduce_prod(xs, axis=axis, keepdims=keepdims)
+    supports_mask = True
+
+    @_check_backend
+    def __call__(self, xs, axis=None, keepdims=False, *, mask=None):
+        if mask is not None:
+            xs = ops.where(_broadcast_mask(xs, mask), xs, 1.0)
+        return ops.reduce_prod(xs, axis=axis, keepdims=keepdims)
 
 
 class Aggreg_LogProd:
+    supports_mask = True
+
     def __init__(self, stable=True):
         warn(
             "`Aggreg_LogProd` outputs values out of the truth value range [0,1]. "
@@ -174,11 +270,15 @@ class Aggreg_LogProd:
         )
         self.stable = stable
 
-    def __call__(self, xs, stable=None, axis=None, keepdims=False):
+    @_check_backend
+    def __call__(self, xs, stable=None, axis=None, keepdims=False, *, mask=None):
         stable = self.stable if stable is None else stable
         if stable:
             xs = not_zeros(xs)
-        return tf.reduce_sum(tf.math.log(xs), axis=axis, keepdims=keepdims)
+        if mask is not None:
+            # Replace masked zeros before taking their logarithm, keeping gradients finite.
+            xs = ops.where(_broadcast_mask(xs, mask), xs, 1.0)
+        return ops.reduce_sum(ops.log(xs), axis=axis, keepdims=keepdims)
 
 
 Aggreg_SumLog = Aggreg_LogProd

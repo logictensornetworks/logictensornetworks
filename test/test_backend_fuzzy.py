@@ -102,6 +102,17 @@ np.testing.assert_allclose(array(actual), values[0].mean(), atol=1e-6)
 actual = f.Aggreg_pMean(p=2)(tensor(values), axis=1, mask=tensor([[1., 0., 1.]]), p=1, stable=False)
 np.testing.assert_allclose(array(actual), values[:, [0, 2]].mean(axis=1), atol=1e-6)
 
+# Masking must happen before fractional powers too: masked boundaries have infinite derivatives.
+for operator, values in (
+    (f.Aggreg_pMean(p=.5, stable=False), np.array([[.2, 0.]], dtype=np.float32)),
+    (f.Aggreg_pMeanError(p=.5, stable=False), np.array([[.2, 1.]], dtype=np.float32)),
+):
+    value, gradient = value_and_gradient(
+        lambda x: operator(x, axis=1, mask=tensor([[1., 0.]])), values
+    )
+    np.testing.assert_allclose(value, [.2], atol=1e-6)
+    np.testing.assert_allclose(gradient, [[1., 0.]], atol=1e-6)
+
 # Utility equalities share the native wrappers and keep zero-distance gradients finite.
 for equality in (ltn.utils.Pred_equal_smooth_exp, ltn.utils.Pred_equal_smooth_inv):
     point = ltn.Constant([0.2, 0.7], trainable=True)
@@ -118,6 +129,29 @@ strict = ltn.utils.Pred_equal_strict()
 a = ltn.Variable("a", [[1., 2.], [3., 4.]])
 b = ltn.Variable("b", [[1., 2.], [5., 6.]])
 np.testing.assert_array_equal(array(strict([a, b]).tensor), [[1., 0.], [0., 0.]])
+np.testing.assert_allclose(array(ltn.utils.Func_add()([a, b]).tensor),
+                           [[[2., 4.], [6., 8.]], [[4., 6.], [8., 10.]]])
+
+# The deprecated utility remains a native model on the selected backend.
+inputs = tensor([[.1, .2], [.3, .7]])
+indices = tensor([0., 2.])
+for single_label in (True, False):
+    if backend == "tensorflow":
+        logits_model = native.keras.layers.Dense(3)
+    else:
+        logits_model = native.nn.Linear(2, 3)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        legacy = ltn.utils.LogitsToPredicateModel(logits_model, single_label=single_label)
+    assert any(issubclass(w.category, DeprecationWarning) for w in caught)
+    output = legacy([inputs, indices])
+    logits = array(logits_model(inputs))
+    if single_label:
+        exponentials = np.exp(logits - logits.max(axis=1, keepdims=True))
+        probabilities = exponentials / exponentials.sum(axis=1, keepdims=True)
+    else:
+        probabilities = 1 / (1 + np.exp(-logits))
+    np.testing.assert_allclose(array(output), probabilities[np.arange(2), [0, 2]], atol=1e-6)
 print("fuzzy operators, masked derivatives and utility equalities passed:", backend)
 """
 

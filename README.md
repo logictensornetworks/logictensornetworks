@@ -5,14 +5,14 @@
 Logic Tensor Network (LTN) is a neurosymbolic framework that supports querying, learning and reasoning with both rich data and rich abstract knowledge about the world.
 LTN uses a differentiable first-order logic language, called Real Logic, to incorporate data and logic. The figure below describes features of Real Logic.
 
-This repository contains the original implementation of LTN in TensorFlow 2. The [example page](https://github.com/logictensornetworks/logictensornetworks/tree/master/examples) gives a non-exhaustive list of projects that use LTN. 
-Also, check out the [PyTorch implementation](https://github.com/tommasocarraro/LTNtorch) by Tommaso Carraro.
+This repository supports TensorFlow 2 and PyTorch through the same LTN API. TensorFlow remains the default backend. The [example page](https://github.com/logictensornetworks/logictensornetworks/tree/master/examples) gives a non-exhaustive list of projects that use LTN.
+The separate [LTNtorch implementation](https://github.com/tommasocarraro/LTNtorch) by Tommaso Carraro offers an alternative PyTorch API.
 
 ## Description
 
 ![Grounding_illustration](./docs/img/framework_grounding.png)
 
-LTN converts Real Logic formulas (e.g. `∀x(cat(x) → ∃y(partOf(x,y)∧tail(y)))`) into [TensorFlow](https://www.tensorflow.org/) computational graphs.
+LTN converts Real Logic formulas (e.g. `∀x(cat(x) → ∃y(partOf(x,y)∧tail(y)))`) into differentiable [TensorFlow](https://www.tensorflow.org/) or [PyTorch](https://pytorch.org/) computations.
 Such formulas can express complex queries about the data, prior knowledge to satisfy during learning, statements to prove ... The next two figures describe how Real Logic sentences can represent computational graphs (inputs are on the left, outputs are on the right).
 
 ![Computational_graph_illustration](./docs/img/framework_computational_graph.png)
@@ -39,40 +39,48 @@ keywords = {Neurosymbolic AI, Deep learning and reasoning, Many-valued logics}
 
 ## Installation
 
-LTN requires Python 3.10+ and TensorFlow 2.15+. On Apple Silicon Macs the regular `tensorflow` package is used (`tensorflow-macos` is no longer needed). TensorFlow stopped publishing Intel (x86_64) macOS builds after 2.16.2, so on Intel Macs use Python 3.10–3.12.
+LTN requires Python 3.10+ and a backend: TensorFlow 2.15+ or PyTorch 2.4.1+. Install the backend explicitly; a plain `pip install ltn` installs only NumPy. Add `parser` to read [TPTP formulas](ltn/parser/README.md):
 
-For the latest release version, install via pip. To install the core dependencies, run:
-```
-pip install ltn
-```
-
-If you need the dependencies used in the examples, run:
-```
-pip install ltn[examples]
+```bash
+pip install "ltn[tensorflow,parser]"
+# Or use PyTorch without installing TensorFlow:
+pip install "ltn[torch,parser]"
 ```
 
-If you want to read logic written as text, such as [TPTP](https://tptp.org) problems (see [ltn/parser](ltn/parser/README.md)), run:
-```
-pip install ltn[parser]
+The `examples` extra adds plotting and data dependencies; existing notebooks use TensorFlow, so install `ltn[tensorflow,examples,parser]` to run them. On Apple Silicon Macs the regular `tensorflow` package is used. TensorFlow stopped publishing Intel macOS builds after 2.16.2, so on Intel Macs use Python 3.10–3.12 for TensorFlow.
+
+Select PyTorch before accessing LTN runtime classes or importing its runtime modules:
+
+```python
+import ltn
+
+ltn.set_backend("torch")
 ```
 
-For the latest development version, clone the github repository and install it locally (with or without dependency modifier).
-```
-pip install -e <local project path>
+Alternatively, set `LTN_BACKEND=torch` before starting Python. TensorFlow is selected when neither setting is provided. The backend is fixed after the first runtime access; selecting the same backend again is allowed. LTN tensors, models and optimizers belong to the selected framework. Existing TensorFlow code can continue using `tf.GradientTape`; PyTorch code uses native tensors, `.backward()` and `torch.optim` optimizers. See [Using backends](docs/backends.md) for an executable example and training details.
+
+For the development version, clone the repository and install a backend extra:
+
+```bash
+pip install -e ".[tensorflow,parser]"
 ```
 
-To work on LTN itself, use [uv](https://docs.astral.sh/uv/), which installs the locked development environment (including pytest) from `uv.lock`:
-```
-uv sync                   # add --extra examples or --extra parser for their dependencies
+To work on LTN itself, [uv](https://docs.astral.sh/uv/) installs the locked development environment, including pytest:
+
+```bash
+uv sync --extra tensorflow --extra parser
 uv run pytest test
 ```
+
+For Torch-only development, use `uv sync --extra torch --extra parser`, then `LTN_BACKEND=torch uv run pytest test/test_backend*.py test/test_tff.py`. Install both backend extras to run the cross-backend parity tests. The legacy test files use TensorFlow directly.
 
 Building from source requires setuptools 77 or newer. pip fetches it automatically; if you build with `--no-build-isolation` (e.g. for distro or conda packaging), upgrade setuptools in that environment first.
 
 ## Repository structure
 
 - `ltn/core.py` -- core system for defining constants, variables, predicates, functions and formulas,
-- `ltn/fuzzy_ops.py` -- a collection of fuzzy logic operators defined using Tensorflow primitives,
+- `ltn/fuzzy_ops.py` -- fuzzy logic operators shared by both backends,
+- `ltn/ops/`, `ltn/nn/` and `ltn/training/` -- tensor, model and training adapters for each backend,
 - `ltn/utils.py` -- a collection of useful functions,
 - `ltn/parser/` -- reads logic written as text, such as TPTP problems, into LTN objects,
 - `tutorials/` -- tutorials to start with LTN,
@@ -91,7 +99,7 @@ Building from source requires setuptools 77 or newer. pip fetches it automatical
 5. [Writing LTN formulas with TPTP](tutorials/5-parser_and_tptp.ipynb): a companion using textual formulas with custom groundings, training and refutation.
 6. [Typed formulas and separate domains](tutorials/6-typed_formulas.ipynb): monomorphic TFF with custom domains, gradients and learning.
 
-The tutorials are implemented using jupyter notebooks.
+The tutorials are implemented using Jupyter notebooks and TensorFlow. The [backend guide](docs/backends.md) shows the equivalent PyTorch workflow.
 
 ### Examples
 

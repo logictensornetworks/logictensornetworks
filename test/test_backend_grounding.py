@@ -10,6 +10,7 @@ import unittest
 
 
 @unittest.skipUnless(importlib.util.find_spec("torch"), "Install torch to test its backend")
+@unittest.skipUnless(importlib.util.find_spec("lark"), "Install ltn[parser] to test groundings")
 class TestTorchGrounding(unittest.TestCase):
     def run_torch(self, code: str) -> None:
         """Select Torch in a fresh process, independently of other tests' backend selection."""

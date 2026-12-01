@@ -5,7 +5,7 @@ on:
     branches: [ master ]
   pull_request:
   schedule:
-    # weekly, to catch breaking TensorFlow/Keras releases
+    # weekly, to catch breaking framework releases
     - cron: "0 6 * * 1"
   workflow_dispatch:
 
@@ -80,7 +80,7 @@ jobs:
         if [ "${{ matrix.tensorflow }}" != "latest" ]; then
           tensorflow="tensorflow==${{ matrix.tensorflow }}"
         fi
-        uv pip install -e ".[parser]" --group dev "$tensorflow"
+        uv pip install -e ".[tensorflow,parser]" --group dev "$tensorflow"
         python -c "import tensorflow as tf, keras; print('tensorflow', tf.__version__, '| keras', keras.__version__)"
     - name: Run tests
       run: python -m pytest test -v
@@ -93,3 +93,61 @@ jobs:
         uv pip install --no-deps --reinstall dist/*.whl
         cd "$RUNNER_TEMP"
         python -c "from ltn.parser import tptp; assert 'site-packages' in tptp.__file__, tptp.__file__; tptp.parse('fof(test, axiom, p(a)).'); print('parsed with', tptp.__file__)"
+
+  torch:
+    name: python 3.12, torch ${{ matrix.torch }} only
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        torch: ["latest", "2.4.1"]
+    env:
+      LTN_BACKEND: torch
+    steps:
+    - uses: actions/checkout@v5
+    - uses: astral-sh/setup-uv@v10.3.3
+      with:
+        python-version: "3.12"
+        activate-environment: true
+        enable-cache: true
+        cache-dependency-glob: pyproject.toml
+    - name: Install Torch without TensorFlow
+      run: |
+        torch_requirement="torch>=2.4.1"
+        if [ "${{ matrix.torch }}" != "latest" ]; then
+          torch_requirement="torch==${{ matrix.torch }}"
+        fi
+        uv pip install "$torch_requirement" --index-url https://download.pytorch.org/whl/cpu
+        uv pip install -e ".[torch,parser]" --group dev "$torch_requirement"
+        python -c "import importlib.util, numpy, torch; assert importlib.util.find_spec('tensorflow') is None; torch.ones(1).numpy(); print('torch', torch.__version__, '| numpy', numpy.__version__)"
+    # Legacy tests use TensorFlow directly. These tests cover the shared API in
+    # isolated backend processes, plus the framework-independent TFF reader.
+    - name: Run Torch and parser tests
+      run: python -m pytest test/test_backend*.py test/test_tff.py -v
+    - name: Test the built Torch package
+      run: |
+        uv build --wheel --out-dir dist
+        uv pip install --no-deps --reinstall dist/*.whl
+        cd "$RUNNER_TEMP"
+        python -c "import ltn, torch; from ltn.parser import tptp; assert 'site-packages' in ltn.__file__, ltn.__file__; assert isinstance(ltn.Constant([1.0], trainable=False).tensor, torch.Tensor); tptp.parse('fof(test, axiom, p(a)).'); print('torch package', ltn.__file__)"
+
+  backend-parity:
+    name: python 3.12, backend parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@v5
+    - uses: astral-sh/setup-uv@v10.3.3
+      with:
+        python-version: "3.12"
+        activate-environment: true
+        enable-cache: true
+        cache-dependency-glob: pyproject.toml
+    - name: Install both backends
+      run: |
+        uv pip install "torch>=2.4.1" --index-url https://download.pytorch.org/whl/cpu
+        uv pip install -e ".[tensorflow,torch,parser]" --group dev
+        python -c "import tensorflow as tf, torch; print('tensorflow', tf.__version__, '| torch', torch.__version__)"
+    - name: Compare backend behavior
+      run: python -m pytest test/test_backend*.py -v
