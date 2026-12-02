@@ -4,5 +4,17 @@
 the parser you use needs its dependencies.
 """
 
-from ltn.parser.grounding import Grounding
+from typing import Any
+
 from ltn.parser.tree import Problem
+
+__all__ = ["Grounding", "Problem"]
+
+
+def __getattr__(name: str) -> Any:
+    if name == "Grounding":
+        from ltn.parser.grounding import Grounding
+
+        globals()[name] = Grounding
+        return Grounding
+    raise AttributeError(f"module 'ltn.parser' has no attribute {name!r}")

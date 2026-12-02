@@ -13,9 +13,8 @@ import sys
 import warnings
 from collections.abc import Callable
 
-import tensorflow as tf
-
 import ltn
+from ltn import nn, ops, training
 from ltn.parser.tree import (
     AXIOM_ROLES,
     Atom,
@@ -36,29 +35,8 @@ def smooth_equality(alpha: float = 1.0) -> ltn.Predicate:
     """exp(-alpha * squared distance). Unlike exp(-alpha * distance), its gradient is
     defined when both arguments are equal."""
     return ltn.Predicate.Lambda(
-        lambda args: tf.exp(-alpha * tf.reduce_sum(tf.square(args[0] - args[1]), axis=1))
+        lambda args: ops.exp(-alpha * ops.reduce_sum(ops.square(args[0] - args[1]), axis=1))
     )
-
-
-def _model_parameters(model: tf.keras.layers.Layer) -> list[tf.Variable]:
-    if not getattr(model, "trainable", True):
-        return []
-    try:
-        return model.trainable_variables
-    except ValueError as error:
-        # Keras 2 rejects a composite's weights if any Sequential descendant is unbuilt.
-        if not (
-            hasattr(model, "_trainable_weights")
-            and str(error).startswith("Weights for model ")
-            and "have not yet been created" in str(error)
-        ):
-            raise
-    # Use Keras 2's own weights and child modules without its aggregate weight getter.
-    # Flattening the children also handles layers kept in lists/dicts, without building them.
-    params = list(model._trainable_weights)
-    for layer in model._flatten_modules(include_self=False, recursive=False):
-        params += _model_parameters(layer)
-    return params
 
 
 class Grounding:
@@ -101,7 +79,7 @@ class Grounding:
             if key in by_value:  # equal values in one sort are the same individual
                 self.constants[name] = by_value[key]
                 continue
-            self.constants[name] = ltn.Constant(tf.random.uniform([d]), trainable=True)
+            self.constants[name] = ltn.Constant(ops.random_uniform([d]), trainable=True)
             if sort == "$i":
                 self.domain.append(name)
             else:
@@ -137,24 +115,24 @@ class Grounding:
         self.aggregator = ltn.Wrapper_Formula_Aggregator(ltn.fuzzy_ops.Aggreg_pMeanError(p=2))
 
     @property
-    def trainable_variables(self) -> list[tf.Variable]:
+    def trainable_variables(self) -> list[object]:
         self._check_value_aliases()
-        params = [
-            c.tensor for c in self.constants.values() if getattr(c.tensor, "trainable", False)
-        ]
+
+        def owned_parameter(expression):
+            # Native leaves may retain gradients while an LTN value is explicitly fixed.
+            return getattr(expression, "_trainable", True) and ops.is_trainable(expression.tensor)
+
+        params = [c.tensor for c in self.constants.values() if owned_parameter(c)]
         params += [
             individual.tensor
             for domain in self.domains.values()
             for individual in domain
-            if isinstance(individual, ltn.core.Term)
-            and getattr(individual.tensor, "trainable", False)
+            if isinstance(individual, ltn.core.Term) and owned_parameter(individual)
         ]
-        params += [
-            p.tensor for p in self.propositions.values() if getattr(p.tensor, "trainable", False)
-        ]
+        params += [p.tensor for p in self.propositions.values() if owned_parameter(p)]
         for symbol in itertools.chain(self.functions.values(), self.predicates.values()):
             model = getattr(symbol, "logits_model", symbol.model)
-            params += _model_parameters(model)
+            params += nn.trainable_variables(model)
         # constants with equal values share one grounding, so a parameter can come twice
         return list({id(param): param for param in params}.values())
 
@@ -265,7 +243,7 @@ class Grounding:
     def evaluate(
         self,
         formula,
-        tape: tf.GradientTape | None = None,
+        tape: object | None = None,
         individuals: list[ltn.core.Term] | None = None,
         *,
         training: bool = False,
@@ -283,7 +261,7 @@ class Grounding:
     def _variable_factory(
         self,
         individuals: list[ltn.core.Term] | None,
-        tape: tf.GradientTape | None,
+        tape: object | None,
         training: bool,
     ) -> Callable[..., ltn.Variable]:
         """Build the domain once, inside the current tape, only if a variable needs it."""
@@ -327,10 +305,10 @@ class Grounding:
     def sat(
         self,
         statements: list[Statement] | None = None,
-        tape: tf.GradientTape | None = None,
+        tape: object | None = None,
         *,
         training: bool = False,
-    ) -> tf.Tensor:
+    ) -> object:
         """The satisfaction of `statements`, by default the axioms, as one truth value. It includes
         the implicit axiom that different values are unequal, and it is 1 if there is nothing to
         satisfy. Models use inference mode unless `training=True`."""
@@ -347,13 +325,13 @@ class Grounding:
         if distinct is not None:
             formulas.append(distinct)
         if not formulas:
-            return tf.constant(1.0)
+            return ops.constant(1.0)
         return self.aggregator(formulas).tensor
 
     def train(
         self,
         steps: int,
-        optimizer: tf.keras.optimizers.Optimizer | None = None,
+        optimizer: object | None = None,
         reuse_graph: bool = False,
         statements: list[Statement] | None = None,
     ) -> float:
@@ -363,7 +341,11 @@ class Grounding:
         puts its conjecture in negated_conjecture clauses, which are not axioms: to train on them
         too, pass `statements=problem.statements`.
 
-        By default each call builds a new graph, and a new Adam(0.01) if no optimizer is given. If
+        PyTorch uses eager autograd and a native optimizer. `reuse_graph=True` retains the
+        optimizer state and step callable; it does not compile a graph. Each eager step reads the
+        current grounding, but replacing its parameters still requires a new optimizer.
+
+        With TensorFlow, each call builds a new graph and a new Adam(0.01) if none is given. If
         you call this repeatedly, for example to log between calls, `reuse_graph=True` saves the
         time it takes to build the graph: the first call stores its graph and its optimizer on this
         object, and later calls with the flag reuse both. If a later call with the flag passes a
@@ -375,11 +357,12 @@ class Grounding:
         on and the two match exactly. Passing the same optimizer to two calls without the flag also
         matches `train(10)`.
 
-        Only use the flag if you are sure that the graph hasn't changed. A kept graph picks up new
-        values of constants, propositions and network weights, through `assign` or training, and
-        the optimizer's learning rate, for example `optimizer.learning_rate = 0.5`. It silently
-        misses other changes to the grounding and keeps using the old objects, with no error: a
-        new network or constant object for a symbol, the domain, a new connective or quantifier, and
+        For TensorFlow, only use the flag if you are sure that the graph hasn't changed. A kept
+        graph picks up new values of constants, propositions and network weights through `assign`
+        or training, and the optimizer's learning rate, for example `optimizer.learning_rate = 0.5`.
+        It silently misses other changes to the grounding and keeps using the old objects, with no
+        error: a new network or constant object for a symbol, the domain, a new connective or
+        quantifier, and
         `p` inside a quantifier (about 0.8 in the kept graph and 0.5 in a new one, in one test).
         To replace a kept graph after such a change, pass a different optimizer. A kept graph is
         also tied to its effective statements: changing their sequence or formulas builds a new
@@ -388,37 +371,11 @@ class Grounding:
         the parameters it started with, and other statements can have other parameters."""
         self._check_value_aliases()
         if steps < 1:  # nothing to train
-            return float(self.sat(statements))
+            return ops.to_scalar(self.sat(statements))
         if statements is None:
             statements = self.problem.with_role(*AXIOM_ROLES)
         statements = [statement for statement in statements if statement.role != "type"]
-        kept_step, kept_optimizer, kept_statements = getattr(self, "_kept_step", (None, None, None))
-        key = tuple(statements)
-        if reuse_graph and key == kept_statements:
-            optimizer = optimizer or kept_optimizer
-        optimizer = optimizer or tf.keras.optimizers.Adam(0.01)
-
-        @tf.function
-        def step():
-            with tf.GradientTape() as tape:
-                sat = self.sat(statements, tape=tape, training=True)
-                loss = 1.0 - sat
-            # The forward pass may build a custom model and create its weights.
-            params = self.trainable_variables
-            grads = tape.gradient(loss, params)
-            pairs = [(g, p) for g, p in zip(grads, params, strict=True) if g is not None]
-            if pairs:  # without axioms, for example, there is nothing to train
-                optimizer.apply_gradients(pairs)
-            return sat
-
-        if reuse_graph and optimizer is kept_optimizer and key == kept_statements:
-            # the new tf.function costs nothing: it has no graph until its first call
-            step = kept_step
-        for _ in range(steps):
-            sat = step()
-        if reuse_graph:  # only now, so that a call that fails keeps nothing
-            self._kept_step = step, optimizer, key
-        return float(sat)
+        return training.train(self, steps, optimizer, reuse_graph, statements)
 
     def refute(
         self,
@@ -427,7 +384,7 @@ class Grounding:
         steps: int = 2000,
         alpha: float = 0.05,
         beta: float = 10.0,
-        optimizer: tf.keras.optimizers.Optimizer | None = None,
+        optimizer: object | None = None,
     ) -> tuple[float, float]:
         """Reasoning by refutation, as in tutorials/4-reasoning.ipynb: look for a grounding that
         satisfies the axioms (sat >= q) but falsifies `formula`. Returns the final satisfaction
@@ -438,25 +395,8 @@ class Grounding:
         if isinstance(formula, str):
             formula = self.problem.parse_formula(formula)
         if steps < 1:  # nothing to search
-            return float(self.sat()), float(self.evaluate(formula).tensor)
-        optimizer = optimizer or tf.keras.optimizers.Adam(0.01)
-
-        @tf.function
-        def step():
-            with tf.GradientTape() as tape:
-                sat_kb = self.sat(tape=tape)
-                truth = self.evaluate(formula, tape=tape).tensor
-                loss = truth + tf.keras.activations.elu(beta * (q - sat_kb), alpha=alpha)
-            params = self.trainable_variables
-            grads = tape.gradient(loss, params)
-            pairs = [(g, p) for g, p in zip(grads, params, strict=True) if g is not None]
-            if pairs:
-                optimizer.apply_gradients(pairs)
-            return sat_kb, truth
-
-        for _ in range(steps):
-            step()
-        return float(self.sat()), float(self.evaluate(formula).tensor)
+            return ops.to_scalar(self.sat()), ops.to_scalar(self.evaluate(formula).tensor)
+        return training.refute(self, formula, q, steps, alpha, beta, optimizer)
 
     def _constant_sort(self, name: str) -> str:
         signature = self.problem.signatures.get(name)
@@ -505,18 +445,18 @@ class Grounding:
             for name in names:
                 self._check(self.constants, self.problem.functions, name, 0, "constant")
             k = len(names)
-            values = tf.stack([self.constants[name].tensor for name in names])
+            values = ops.stack([self.constants[name].tensor for name in names])
             # Excluded self-pairs can have undefined gradients in custom equality or negation.
-            pairs = tf.where(tf.logical_not(tf.eye(k, dtype=tf.bool)))
-            left = ltn.Variable("DistinctLeft", tf.gather(values, pairs[:, 0]))
-            right = ltn.Variable("DistinctRight", tf.gather(values, pairs[:, 1]))
+            pairs = ops.where(ops.logical_not(ops.eye(k, dtype=ops.bool)))
+            left = ltn.Variable("DistinctLeft", ops.gather(values, pairs[:, 0]))
+            right = ltn.Variable("DistinctRight", ops.gather(values, pairs[:, 1]))
             equal = self.predicates["="](ltn.diag(left, right), training=training)
             inequalities.append(self.Not(equal).tensor)
-        unequal = inequalities[0] if len(inequalities) == 1 else tf.concat(inequalities, axis=0)
+        unequal = inequalities[0] if len(inequalities) == 1 else ops.concat(inequalities, axis=0)
         return ltn.core.Formula(self.quantifiers["!"].aggreg_op(unequal, axis=0), [])
 
     def _variable(
-        self, label: str, individuals: list[ltn.core.Term], tape: tf.GradientTape | None
+        self, label: str, individuals: list[ltn.core.Term], tape: object | None
     ) -> ltn.Variable:
         if not individuals:
             raise ValueError(

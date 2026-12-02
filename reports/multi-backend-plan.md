@@ -1,261 +1,104 @@
-# Multi-backend support plan (TensorFlow + PyTorch, with TPTP)
+# TensorFlow and PyTorch architecture
 
-Internal design note for maintainers. User-facing docs would come later, once
-the public API for selecting a backend is decided.
+Internal implementation note for #64. Public installation, backend selection and
+an executable PyTorch example are in [Using backends](../docs/backends.md).
+The existing notebook tutorials continue to use TensorFlow.
 
-## Why
+## Boundary and selection
 
-LTN today is hard-wired to TensorFlow 2 / Keras. Users increasingly want PyTorch
-(the ecosystem already has a separate port, [LTNtorch](https://github.com/tommasocarraro/LTNtorch)).
-At the same time, `feat/tptp-parser` (#51) adds a TPTP front-end whose training
-loop is also TF-specific. If we add backends after merging TPTP without a plan,
-we will re-port the parser grounding twice.
+Real Logic has one implementation. The core tracks free variables, broadcasts
+arguments, implements diagonal quantification and wraps formulas independently
+of the selected tensor framework. Tensor operations, model factories and training
+steps have TensorFlow and PyTorch adapters.
 
-This note proposes a layered approach: keep Real Logic and the TPTP AST
-backend-free, put tensor math behind a small ops surface, and isolate model /
-autograd / training helpers per backend. Target backends for v1 of this work:
-**TensorFlow (current) and PyTorch**. JAX is out of scope unless a concrete need
-appears (YAGNI).
-
-## Current coupling (master)
-
-| Module | Role | TF surface |
+| Layer | Files | Responsibility |
 | --- | --- | --- |
-| `ltn/core.py` (~645 LOC) | Expressions, vars, predicates, functions, broadcast, quantifiers | ~76 `tf.*` uses: tensors, `GradientTape`, Keras `Model`/`Input`/`layers`, ragged masks |
-| `ltn/fuzzy_ops.py` | Fuzzy connectives and aggregators | Elementwise / reduce ops only (~20 uses) |
-| `ltn/utils.py` | Equality predicates, deprecated `LogitsToPredicateModel` | Same as above |
+| Selection | `ltn/backend.py`, `ltn/__init__.py` | Lazy runtime imports; process-wide backend choice |
+| Tensor operations | `ltn/ops/{tensorflow,torch}.py` | Native tensors, shape/broadcast/index operations, reductions and differentiation support |
+| Models | `ltn/nn/{tensorflow,torch}.py` | Keras or `nn.Module` factories, logits, parameter collection and call-mode handling |
+| Real Logic | `ltn/core.py`, `ltn/fuzzy_ops.py`, `ltn/utils.py` | Shared expressions, connectives, dense masked aggregation and equality predicates |
+| Syntax | `ltn/parser/tree.py`, `tptp.py`, `tptp.lark` | Backend-free parsing, types, signatures and reader-specific normalization |
+| Grounding | `ltn/parser/grounding.py` | Shared symbol/domain management, evaluation and satisfaction/refutation objectives |
+| Optimization | `ltn/training/{tensorflow,torch}.py` | Native optimizers, gradient steps and backend-specific reuse behavior |
 
-The Real Logic *ideas* (free vars, broadcast, diag, wrappers) are already
-framework-agnostic. The *implementation* is not: every tensor op and every model
-type is named after TF/Keras.
+TensorFlow remains the default. `ltn.set_backend("torch")` or
+`LTN_BACKEND=torch` selects PyTorch before the first runtime access. Importing
+`ltn` and parsing a problem do not load a framework. Runtime initialization fixes
+the backend; selecting the same backend again is harmless, while changing it
+raises an error. This prevents existing tensors, models and imported adapters
+from silently mixing frameworks. Backend comparisons run in separate processes.
 
-Hard TF-only spots (not a simple rename):
+The shared typed syntax tree still has no framework dependency. TPTP defaults and
+excluded numeric constructs remain in its reader's private `_TFFProblem`, not in
+the shared validator or tensor adapters. Both engines therefore evaluate the
+same prepared AST and use the same typed domains and bounded Herbrand terms.
 
-1. **Masked quantification** uses `tf.ragged.boolean_mask` then aggregates on a
-   `RaggedTensor`. PyTorch has no ragged type; LTNtorch instead passes a boolean
-   `mask=` into the aggregators and uses `torch.where` / masked reduces.
-2. **`Variable.from_constants(..., tape=)`** checks `tf.GradientTape._recording`.
-   Torch uses a different autograd model (no tape object to pass).
-3. **`Predicate` / `Function`** wrap `tf.keras.Model`; factories (`MLP`,
-   `FromLogits`, `Lambda`) build Keras graphs. Torch expects `nn.Module`.
-4. **Trainable `Constant` / `Proposition`** use `tf.Variable` with a clip
-   constraint. Torch uses `nn.Parameter` and usually clips in the step or via
-   parametrizations.
-5. **`tf.function` tracing** assumptions in `Expression.take` and elsewhere.
+## Gradients, models and optimization
 
-## What `feat/tptp-parser` already gets right
+Expressions keep native tensors attached to the framework's autograd machinery.
+Broadcasting, gathering, typed-domain stacking and projection functions must not
+round-trip through NumPy. `trainable_variables` exposes TensorFlow variables or
+PyTorch parameters, deduplicated where symbols share a parameter.
 
-The branch splits the parser into three layers:
+Model factories use Keras on TensorFlow and `torch.nn.Module` on PyTorch.
+Custom modules retain their native parameters. Logits models receive lists of
+arguments, matching the existing TensorFlow contract. Evaluation/training mode is
+forwarded by the adapter and restored after calls, including heterogeneous
+PyTorch submodule modes.
 
-| Layer | Files | Backend? |
+Quantifiers and fuzzy operators use a shared dense mask path. Tests cover empty
+guards, mask broadcasting, reduction axes and finite gradients; any native
+framework support needed by existing callers belongs in its ops adapter.
+
+Grounding optimization stays behind training adapters. TensorFlow keeps
+`GradientTape`, Keras optimizers and traced steps. PyTorch runs eager forward and
+backward passes with native optimizers. Default optimizers are created after the
+first forward pass so lazily created model parameters participate in learning.
+Training and refutation apply proposition constraints after optimization.
+
+`reuse_graph=True` preserves the TensorFlow traced step and optimizer. For
+PyTorch it preserves the eager step callable and optimizer state, without keeping
+an autograd graph or invoking `torch.compile`. Each eager step rereads the
+current grounding. Replacing parameter objects requires a fresh optimizer.
+Training returns the last pre-update satisfaction; refutation reevaluates its
+final satisfaction and query truth after the last update.
+
+## Packaging and CI
+
+NumPy is the only unconditional dependency. `tensorflow` and `torch` are separate
+extras, with minimum versions 2.15 and 2.4.1 respectively. `parser` adds Lark and is
+usable without a framework. A Torch-only install must neither install TensorFlow
+nor import it. The lock contains optional dependencies for both frameworks;
+selecting an extra controls which are installed.
+
+The PyTorch minimum covers NumPy 2 wheel compatibility, including the fix tracked
+in [PyTorch #131668](https://github.com/pytorch/pytorch/issues/131668). The minimum
+and latest versions both run in CI so the advertised lower bound stays exercised.
+
+CI resolves framework versions afresh to catch upstream releases. CPU Torch is
+installed from PyTorch's CPU index before installing the project extras. Each
+runtime job imports its required frameworks before pytest, so absent dependencies
+cannot turn an intended backend check into a successful skip.
+
+| Job | Environment | Coverage |
 | --- | --- | --- |
-| Syntax tree | `ltn/parser/tree.py` | No — pure dataclasses |
-| TPTP reader | `ltn/parser/tptp.py`, `tptp.lark` | No — Lark only |
-| Grounding | `ltn/parser/grounding.py` | Yes — TF throughout |
+| Lint | Linux, dev group only | Ruff and runner-recovery policy tests |
+| TensorFlow latest | Linux Python 3.10–3.13; macOS Python 3.13 | Complete suite, legacy TensorFlow APIs, tutorials and built-wheel parser check |
+| TensorFlow 2.15 / Keras 2 | Linux and macOS Python 3.11 | Same suite on the oldest supported TensorFlow generation |
+| Torch only | Linux Python 3.12, CPU Torch 2.4.1 and latest; TensorFlow absent | `test_backend*.py`, framework-independent `test_tff.py`, NumPy conversion, installed-wheel runtime and grammar check |
+| Backend parity | Linux Python 3.12, TensorFlow and CPU Torch | All backend tests, including values and derivatives against common reference computations |
 
-`Grounding` builds default embeddings / MLPs, evaluates the AST into LTN
-formulas, and trains with `tf.GradientTape` + `@tf.function` (including
-`reuse_graph`). Refutation uses Keras optimizers and activations.
+The legacy tests explicitly import TensorFlow, so they are not collected by the
+Torch-only job. New backend tests use isolated processes, skip only an unavailable
+framework, and cover selection/import isolation, model calls, native gradients,
+masked fuzzy operations, typed grounding, learning and refutation. The dual
+framework job ensures both numerical implementations execute. It does not rely
+on matching randomized model initializations between frameworks.
 
-So TPTP *parsing* is already multi-backend-ready. Only `grounding.py` (and any
-future training helpers) need a backend story. **Merge TPTP first** (or in
-parallel with an ops extraction that does not change behavior), but do not grow
-more TF-only helpers inside `grounding.py` without going through the shared
-core API.
+## Scope
 
-## Options considered
-
-### A. Keep this repo TF-only; point users at LTNtorch
-
-Simplest. Does not give one package, one TPTP front-end, or shared tests.
-Rejected as the end state; fine as interim.
-
-### B. Rewrite tensor code on `keras.ops` (Keras 3 multi-backend)
-
-Attractive if we drop Keras 2 / TF 2.15 support: one ops vocabulary, Keras
-models can run on Torch. Still leaves gaps: ragged masks, `GradientTape` vs
-Torch training, and `Grounding.train`'s `tf.function` reuse. Also conflicts with
-the current CI matrix that still tests TF 2.15.
-
-### C. Thin `ltn.ops` + per-backend adapters (recommended)
-
-Introduce a small ops module that covers the primitives LTN actually uses
-(~50 names today), implemented first by TF (behavior unchanged), then by Torch.
-Keep high-level Real Logic in `core` / `fuzzy_ops` against that surface. Put
-model factories and training loops in backend-specific modules.
-
-This is more code than B in the short term, but it:
-
-- does not force dropping Keras 2 on day one,
-- matches how LTNtorch already solved masking (mask-in-aggregator),
-- keeps the public Real Logic API stable,
-- fits TPTP: `tree`/`tptp` stay as they are; `Grounding` calls core + a thin
-  `train_step` helper.
-
-### D. Full pluggable backend plugin system
-
-Register arbitrary backends via entry points. Overkill for two backends (YAGNI).
-If a third backend appears, revisit.
-
-**Recommendation: C**, with Torch as the second backend only. Prefer converging
-masked quantification on the LTNtorch-style mask-in-aggregator API so both
-backends share one quantifier path (and TF can drop ragged).
-
-## Target architecture
-
-```
-ltn/
-  ops/                  # tensor primitives (backend-selected)
-    __init__.py         # re-exports active backend
-    tensorflow.py
-    torch.py
-  core.py               # Real Logic; imports ltn.ops, not tf/torch directly
-  fuzzy_ops.py          # same; aggregators accept optional mask=
-  nn/                   # optional sugar; may stay in core at first
-    tensorflow.py       # MLP / FromLogits / Lambda on Keras
-    torch.py            # same on nn.Module
-  parser/
-    tree.py             # unchanged, backend-free
-    tptp.py             # unchanged, backend-free
-    grounding.py        # uses ltn core + ltn.train helpers; no raw tf/torch
-  backend.py            # set_backend / get_backend (import-time or explicit)
-```
-
-Public usage sketch (exact names TBD):
-
-```python
-import ltn
-
-ltn.set_backend("torch")  # or env LTN_BACKEND=torch before import
-
-x = ltn.Variable("x", values)  # values: numpy / list / backend tensor
-P = ltn.Predicate.MLP([4])  # builds a Torch or Keras MLP
-```
-
-Packaging:
-
-- Core install should not pull both frameworks.
-- Something like `ltn[tensorflow]` (default for compat) and `ltn[torch]`, or
-  keep TF as the default extra until a major version flips the default.
-- `ltn[parser]` stays Lark-only and works with either backend.
-
-## Phased plan
-
-### Phase 0 — Land TPTP on TF (prerequisite / parallel)
-
-Finish and merge `feat/tptp-parser` as TF-only. Keep `tree.py` / `tptp.py`
-free of tensor imports (already true). Avoid adding new direct `tf.*` call
-sites in `grounding.py` that duplicate what `ltn.core` / `ltn.utils` already
-expose (e.g. prefer shared smooth-equality helpers once ops exist).
-
-Exit: TPTP tests green on master; parser README accurate.
-
-### Phase 1 — Extract `ltn.ops` behind the TF backend (no user-visible change)
-
-1. List the ops inventory (constant, convert, cast, shape, reshape, expand_dims,
-   repeat, transpose, gather, gather_nd, stack, concat, where, reductions,
-   elementwise math, random.uniform, boolean_mask equivalent, etc.).
-2. Implement `ltn.ops.tensorflow` and route `core` / `fuzzy_ops` / `utils`
-   through it.
-3. Change masked quantification to the mask-in-aggregator style **on TF first**,
-   with parity tests against current ragged behavior (empty domains, masks that
-   only guard free vars of the result, etc. — the cases already covered in
-   `test_core.py`).
-4. Keep Keras model types in Phase 1; only tensor math moves.
-
-Exit: existing test suite green; no API break; possible small numerical
-differences only where ragged vs dense-mask is documented and tested.
-
-### Phase 2 — Autograd and trainable symbols abstraction
-
-Introduce a minimal interface used by core:
-
-- `variable(value, trainable, constraint=...)`
-- `trainable_variables(obj)` / collect parameters from Predicate/Function
-- `Variable.from_constants` without requiring a TF tape: document that callers
-  must be inside an active gradient context; optional backend-specific check
-  (TF can still warn if a tape is passed and not recording).
-
-Exit: Constants/Propositions creatable through ops; GradientTape checks become
-optional/backend-specific rather than hard-coded in core signatures.
-
-### Phase 3 — PyTorch ops + nn adapters
-
-1. Implement `ltn.ops.torch`.
-2. `Predicate`/`Function` accept either a callable module with a clear contract
-   (`__call__(tensor | list[tensor]) -> tensor`) rather than requiring
-   `tf.keras.Model` specifically.
-3. Backend-specific `MLP` / `FromLogits` / `Lambda`.
-4. Parametrize core tests over backends (pytest), plus a few Torch-only smoke
-  tests for `nn.Module` integration.
-5. Decide relationship with LTNtorch: prefer behavioral parity tests over
-   copying its larger API surface; this repo's API (Expression/Term/Formula,
-   Wrapper_*) stays canonical.
-
-Exit: `LTN_BACKEND=torch uv run pytest test` covers core + fuzzy_ops; TF job
-unchanged.
-
-### Phase 4 — Backend-aware `Grounding` (TPTP)
-
-Refactor `ltn/parser/grounding.py`:
-
-- Default symbols via `Predicate.MLP` / `Function.MLP` / `Constant` (already
-  mostly true).
-- Replace `@tf.function` + `GradientTape` training with a small helper, e.g.
-  `ltn.training.maximize_sat(params, sat_fn, steps, optimizer=...)`, with TF and
-  Torch implementations.
-- `reuse_graph` becomes TF-specific (or a generic "compile/cache step" hook).
-  Document that Torch eager mode has nothing to reuse, or optionally
-  `torch.compile` later (YAGNI for v1).
-- Refutation loss uses backend ops for `elu`, not `tf.keras.activations.elu`.
-
-Exit: the Socrates README example and `test_tptp*.py` pass on TF and Torch.
-
-### Phase 5 — Packaging, CI, docs
-
-- Optional deps and import errors that say which extra to install.
-- CI matrix: TF (current Python × TF versions) + one Torch job (Linux, latest
-  stable). Avoid a full cross-product at first.
-- Tutorials: one short "Using PyTorch" notebook or a section in tutorial 1;
-  keep existing notebooks on TF until examples are ported selectively.
-- README: stop describing the project as TF-only; keep the LTNtorch link as
-  historical / alternate API until/unless that project defers to this one.
-
-## Risks and open decisions
-
-| Topic | Risk | Lean |
-| --- | --- | --- |
-| Keras 2 (TF 2.15) CI | Ops extraction is fine; Keras-3-only APIs are not | Keep TF 2.15 until Phase 3 forces a call; then drop or gate |
-| Masked quantifier semantics | Subtle empty-domain / axis-order bugs | Port tests before changing TF path; match LTNtorch only where tests agree |
-| Default backend | Breaking change if we flip to Torch | Keep TF default until a major version |
-| `set_backend` after import | Half-initialized modules | Set only before first use, or process-wide at import via env |
-| LTNtorch divergence | Duplicate ecosystems | Aim for formula-level parity; do not promise API identity |
-| `Grounding.reuse_graph` | Torch has no TF graph | TF-only flag; no-op or warning on Torch |
-| Examples | Large rewrite | Leave examples TF until core is stable; port one (e.g. smokes_friends_cancer) as a Torch reference |
-
-## What not to do (for now)
-
-- Do not introduce JAX or a plugin entry-point system.
-- Do not rewrite tutorials and all examples in the first PR series.
-- Do not make `ltn.parser.tptp` depend on a backend.
-- Do not keep two quantifier implementations (ragged TF + masked Torch) longer
-  than Phase 1 — converge early.
-
-## Suggested PR sequence (after this plan)
-
-1. Merge TPTP (`feat/tptp-parser`) if not already on master.
-2. `ref/ops-tensorflow`: extract `ltn.ops`, TF-only, plus mask-in-aggregator.
-3. `feat/backend-torch-ops`: Torch ops + parametrized core tests.
-4. `feat/backend-torch-nn`: MLP / FromLogits / Lambda on Torch.
-5. `feat/parser-backend-train`: Grounding train/refute via shared helpers.
-6. `docs/multi-backend`: README, parser README, short tutorial note.
-
-Each PR stays reviewable; none need to ship Torch to users until 3–4 are green.
-
-## References
-
-- Master core: `ltn/core.py`, `ltn/fuzzy_ops.py`, `ltn/utils.py`
-- TPTP branch: `origin/feat/tptp-parser` (`ltn/parser/{tree,tptp,grounding}.py`)
-- External Torch port (mask-in-aggregator precedent):
-  [tommasocarraro/LTNtorch](https://github.com/tommasocarraro/LTNtorch)
-- Issue that motivated the parser: #26
+TensorFlow 2.15/Keras 2 and current Keras remain supported. The backend adapters
+avoid a Keras 3 dependency in shared code. JAX, runtime backend switching and a
+plugin registration system are outside this change. Existing experiments are not
+rewritten, and this package does not promise API identity with the independent
+[LTNtorch project](https://github.com/tommasocarraro/LTNtorch).
