@@ -410,8 +410,7 @@ class Grounding:
     def _apply(
         symbol: ltn.Predicate | ltn.Function, args: list, training: bool
     ) -> ltn.core.Expression:
-        """FromLogits keeps its list input, including for a single argument."""
-        inputs = args[0] if len(args) == 1 and not hasattr(symbol, "logits_model") else args
+        inputs = args[0] if len(args) == 1 else args
         return symbol(inputs, training=training)
 
     def _eval(self, f, env: dict, make_variable, training: bool):

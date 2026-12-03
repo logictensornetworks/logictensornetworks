@@ -246,53 +246,44 @@ class Predicate(_Model):
         cls,
         logits_model: tf.keras.Model,
         activation_function: str,
-        with_class_indexing=True,
-        **kwargs: Any,
+        with_class_indexing: bool = True,
     ) -> Predicate:
-        r"""Constructor from a model that outputs logits.
+        """Predicate whose truth degrees are the sigmoid or softmax of the logits of a model.
 
-        A model for a predicate `P` classifying individuals `x` into n classes
-        `class_1`, ..., `class_n` will likely output n logits using the same
-        hidden layers.
-
-        This constructor allows to easily define a predicate that can be called
-        using the syntax `P([x,class_i])`.
-
-        Given `logits_model`, the model that outputs logits for `x`, the predicate will:
-        1. Transform the logits into values in [0,1] using either a sigmoid of softmax activation,
-        2. Return the value at the index `class_i` (if `with_class_indexing` is True).
-
-        An important requirement of `logits_model` is that it must receive
-        a list of inputs in argument. That is, `logits_model([x])` must work,
-        instead of `logits_model(x)`. This is how the predicate will call it,
-        even if there is a single argument.
+        A classifier of individuals `x` into n classes usually outputs n logits. With class
+        indexing, the predicate is called as `P([x, class_index])` and returns the truth degree of
+        that class. Without it (sigmoid only), it is called as `P(x)` and the model outputs one
+        logit per individual.
 
         Args:
-            logits_model (tf.keras.Model): Model that outputs logits.
-                Is called using a list of inputs (`logits_model([x1,x2,...])`), even if
-                there is a single input (`logits_model([x])`).
-            activation_function (str): "sigmoid" or "softmax". For softmax activations,
-                `with_class_indexing` is considered True.
-            with_class_indexing (bool, optional): In the case of a sigmoid activation,
-                whether the predicate should support the syntax `P([x,class_i])` (when True),
-                or the syntax `P([x])` (when False). Defaults to True.
+            logits_model: Model that outputs logits. It is always called with a list of inputs,
+                even for a single input: `logits_model([x])`. With class indexing, the class
+                indices are not passed to it.
+            activation_function: "sigmoid" (independent classes) or "softmax" (exclusive classes).
+            with_class_indexing: Whether the last input of the predicate indexes the classes.
+                Softmax requires it.
 
         Raises:
-            ValueError: The activation function is not "sigmoid" or "softmax".
-
-        Returns:
-            Predicate: A `Predicate` object that can be called with the syntax `P([x,class_i])`.
+            ValueError: The activation function is not "sigmoid" or "softmax", or softmax is used
+                without class indexing.
         """
-        if activation_function == "sigmoid":
-            predicate = cls(
-                _SigmoidTfModel(logits_model, with_class_indexing=with_class_indexing, **kwargs)
-            )
-        elif activation_function == "softmax":
-            predicate = cls(_SoftmaxTfModel(logits_model, **kwargs))
-        else:
+        activations = {"sigmoid": tf.math.sigmoid, "softmax": tf.nn.softmax}
+        if activation_function not in activations:
             raise ValueError(
                 'Computation from logits is implemented only for "sigmoid" or "softmax".'
             )
+        if activation_function == "softmax" and not with_class_indexing:
+            raise ValueError(
+                "A softmax predicate is always called with a class index, `P([x, class_index])`: "
+                "use with_class_indexing=True, or a sigmoid for a predicate without classes."
+            )
+        model = _FromLogitsModel(
+            logits_model,
+            activations[activation_function],
+            with_class_indexing,
+            name=f"{activation_function}_tf_model",
+        )
+        predicate = cls(model)
         predicate.logits_model = logits_model
         return predicate
 
@@ -623,7 +614,12 @@ class _FromLogitsModel(tf.keras.Model):
         return super().__call__(inputs, _ltn_args=args, _ltn_kwargs=kwargs, **context_kwargs)
 
     def call(self, inputs, _ltn_args=(), _ltn_kwargs=None, training=None):
-        logits_inputs = inputs[:-1] if self.with_class_indexing else inputs
+        if self.with_class_indexing:
+            logits_inputs = inputs[:-1]
+        elif isinstance(inputs, (list, tuple)):
+            logits_inputs = inputs
+        else:  # a predicate called on a single term passes its tensor
+            logits_inputs = [inputs]
         model_kwargs = dict(_ltn_kwargs or {})
         if training is not None:
             model_kwargs["training"] = training
@@ -637,19 +633,3 @@ class _FromLogitsModel(tf.keras.Model):
     @property
     def trainable_variables(self) -> list[tf.Variable]:
         return self.logits_model.trainable_variables
-
-
-class _SigmoidTfModel(_FromLogitsModel):
-    def __init__(
-        self, logits_model: tf.keras.Model, with_class_indexing: bool = False, **kwargs: Any
-    ) -> None:
-        """logits_model must accept a list of inputs; the final input optionally indexes classes."""
-        super().__init__(
-            logits_model, tf.math.sigmoid, with_class_indexing, name="sigmoid_tf_model"
-        )
-
-
-class _SoftmaxTfModel(_FromLogitsModel):
-    def __init__(self, logits_model: tf.keras.Model, **kwargs: Any) -> None:
-        """logits_model: Must have last axis for classes, even if only one class."""
-        super().__init__(logits_model, tf.nn.softmax, True, name="softmax_tf_model")
