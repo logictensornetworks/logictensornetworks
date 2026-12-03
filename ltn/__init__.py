@@ -1,4 +1,4 @@
-from ltn import fuzzy_ops, utils
+from ltn import fuzzy_ops, log, utils
 from ltn.core import (
     Constant,
     Function,

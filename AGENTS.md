@@ -42,7 +42,8 @@ tests or benchmarks that call LTN. The parser's syntax and conventions are in
   fuzzy operators (and their `p` exponents) changes what is learnable. Use the stable product
   configuration, as in the examples, rather than picking operators ad hoc.
 - **Predicates from logits**: prefer `ltn.Predicate.FromLogits(model, activation_function=...)`
-  over wrapping a sigmoid/softmax model yourself; `ltn.log` relies on it to compute in log space.
+  over wrapping a sigmoid/softmax model yourself; `ltn.log.Predicate.FromLogits` relies on the
+  logits to compute in log space (see `ltn/log/README.md`).
 
 ## Coding principles
 

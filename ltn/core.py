@@ -429,14 +429,16 @@ def broadcast_exprs(exprs: list[Expression], in_place: bool = False) -> list[Exp
 
 
 class Wrapper_Connective:
+    formula_class = Formula
+
     def __init__(self, connective_op: Callable) -> None:
         self.connective_op = connective_op
 
     def __call__(self, *wffs: Formula, **kwargs: Any) -> Formula:
         for x in wffs:
-            if not isinstance(x, Formula):
+            if not isinstance(x, self.formula_class):
                 raise TypeError(
-                    f"The operands of a LTN connective should be instances of {Formula}. "
+                    f"The operands of this connective should be instances of {self.formula_class}. "
                     f"Got an instance of {type(x)} instead."
                 )
         wffs = broadcast_exprs(wffs)
@@ -449,11 +451,15 @@ class Wrapper_Connective:
                 f"Could not connect formulas with shapes [{shapes}] "
                 f"and free variables [{free_vars}]."
             ) from err
-        result = Formula(t_result, wffs[0].free_vars)
+        result = self.formula_class(t_result, wffs[0].free_vars)
         return result
 
 
 class Wrapper_Quantifier:
+    formula_class = Formula
+    # truth value of a quantifier over an empty domain
+    empty_semantics = {"forall": 1.0, "exists": 0.0}
+
     def __init__(self, aggreg_op: Callable, semantics: str) -> None:
         self.aggreg_op = aggreg_op
         if semantics not in ["forall", "exists"]:
@@ -474,9 +480,9 @@ class Wrapper_Quantifier:
                     f"The quantified variables should be instances of {Variable}. "
                     f"Got an instance of {type(x)} instead."
                 )
-        if not isinstance(wff, Formula):
+        if not isinstance(wff, self.formula_class):
             raise TypeError(
-                f"The quantified expression should be an instance of {Formula}. "
+                f"The quantified expression should be an instance of {self.formula_class}. "
                 f"Got an instance of {type(wff)} instead."
             )
         aggreg_vars = set([var.free_vars[0] for var in variables])
@@ -524,9 +530,7 @@ class Wrapper_Quantifier:
             )
             for _ in range(n_vars_not_in_mask):
                 non_empty_vars = tf.expand_dims(non_empty_vars, axis=-1)
-            empty_semantics = 1.0 if self.semantics == "forall" else 0
-
-            t_result = tf.where(non_empty_vars, t_result, empty_semantics)
+            t_result = tf.where(non_empty_vars, t_result, self.empty_semantics[self.semantics])
         else:
             aggreg_axes = [wff.free_vars.index(var) for var in aggreg_vars]
             t_result = self.aggreg_op(wff.tensor, axis=aggreg_axes, **kwargs)
@@ -534,24 +538,30 @@ class Wrapper_Quantifier:
             # it keeps gradients finite: they flow back to an empty tensor, so the NaN never
             # reaches a weight. This avoids a tf.cond branch in the graph at every quantifier.
             empty_domain = tf.reduce_any(tf.gather(tf.shape(wff.tensor), aggreg_axes) == 0)
-            empty_semantics = 1.0 if self.semantics == "forall" else 0.0
-            t_result = tf.where(empty_domain, empty_semantics, t_result)
+            t_result = tf.where(empty_domain, self.empty_semantics[self.semantics], t_result)
         free_vars_remaining = [var for var in wff.free_vars if var not in aggreg_vars]
-        result = Formula(t_result, free_vars_remaining)
+        result = self.formula_class(t_result, free_vars_remaining)
         undiag(*variables)
         return result
 
 
 class Wrapper_Formula_Aggregator:
+    formula_class = Formula
+
     def __init__(self, aggreg_op: Callable) -> None:
         self.aggreg_op = aggreg_op
 
     def __call__(self, wffs: list[Formula], **kwargs: Any) -> Formula:
         for wff in wffs:
+            if not isinstance(wff, self.formula_class):
+                raise TypeError(
+                    f"The aggregated formulas should be instances of {self.formula_class}. "
+                    f"Got an instance of {type(wff)} instead."
+                )
             if wff.free_vars:  # list not empty
                 raise ValueError("Some formulas still contain free variables.")
         t_result = self.aggreg_op(tf.stack(as_tensors(wffs)), **kwargs)
-        result = Formula(t_result, free_vars=[])
+        result = self.formula_class(t_result, free_vars=[])
         return result
 
 
