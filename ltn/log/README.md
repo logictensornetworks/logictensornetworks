@@ -61,17 +61,23 @@ import tensorflow as tf
 import ltn
 from ltn import log
 
+
+class Logits(tf.keras.Model):
+    """FromLogits calls the logits model with the list of inputs, without the class index."""
+
+    def __init__(self, n_logits):
+        super().__init__()
+        self.dense = tf.keras.layers.Dense(n_logits)
+
+    def call(self, inputs):
+        return self.dense(inputs[0])
+
+
 tf.keras.utils.set_random_seed(0)
 x = ltn.Variable("x", np.random.normal(size=(8, 2)))
 labels = ltn.Variable("l", [0, 1, 2])
-classifier, regressor = tf.keras.layers.Dense(3), tf.keras.layers.Dense(1)
-# the logits model is called with the list of inputs, without the class index
-C = log.Predicate.FromLogits(lambda inputs: classifier(inputs[0]), activation_function="softmax")
-Big = log.Predicate.FromLogits(
-    lambda inputs: regressor(inputs[0]),
-    activation_function="sigmoid",
-    with_class_indexing=False,
-)
+C = log.Predicate.FromLogits(Logits(3), activation_function="softmax")
+Big = log.Predicate.FromLogits(Logits(1), activation_function="sigmoid", with_class_indexing=False)
 
 And = log.Wrapper_Connective(log.fuzzy_ops.And_Sum())
 Or = log.Wrapper_Connective(log.fuzzy_ops.Or_LogMeanExp(alpha=2.0))
