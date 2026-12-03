@@ -120,6 +120,44 @@ class TestStableLogNegations(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(grads)))
 
 
+class TestLogNegation(unittest.TestCase):
+    """`Not_Std` negates formulas that are not in negation normal form."""
+
+    def test_log1mexp(self):
+        x64 = np.array([-1e-10, -1e-3, -0.5, -1.0, -50.0, -np.inf])
+        x = tf.constant(x64, dtype=tf.float32)
+        with tf.GradientTape() as tape:
+            tape.watch(x)
+            y = log.fuzzy_ops.log1mexp(x)
+        # float64 reference; naive float32 gives -inf for -1e-10 and 0 for -50
+        desired = np.log(-np.expm1(x64))
+        self.assertTrue(np.allclose(y, desired, rtol=1e-5))
+        self.assertTrue(np.all(np.isfinite(tape.gradient(y, x))))
+
+    def test_stable_at_one(self):
+        """A truth degree of 1 (log 0) is scaled by 1 - eps, so its negation stays finite."""
+        x = tf.constant([0.0])
+        with tf.GradientTape() as tape:
+            tape.watch(x)
+            y = log.fuzzy_ops.Not_Std()(x)
+        self.assertTrue(array_allclose(y, np.log([ltn.fuzzy_ops.eps]), atol=1e-3))
+        self.assertTrue(np.all(np.isfinite(tape.gradient(y, x))))
+        self.assertEqual(log.fuzzy_ops.Not_Std(stable=False)(x), -np.inf)
+
+    def test_negated_formula_matches_ltn(self):
+        x = ltn.Variable("x", np.random.default_rng(0).uniform(size=(6, 1)))
+        P = log.Predicate.Lambda(lambda x: x[:, 0])
+        LogNot = log.Wrapper_Connective(log.fuzzy_ops.Not_Std(stable=False))
+        LogForall = log.Wrapper_Quantifier(log.fuzzy_ops.Aggreg_Sum(), "forall")
+        Not = ltn.Wrapper_Connective(ltn.fuzzy_ops.Not_Std())
+        Forall = ltn.Wrapper_Quantifier(ltn.fuzzy_ops.Aggreg_Prod(), "forall")
+        log_phi = LogNot(LogForall(x, P.log(x)))
+        phi = Not(Forall(x, P(x)))
+        self.assertIsInstance(log_phi, log.LogFormula)
+        # P.log clips truth degrees away from 0 by eps, hence the tolerance
+        self.assertTrue(array_allclose(log_phi.sat().tensor, phi.tensor, atol=1e-3))
+
+
 class TestLogMeanExp(unittest.TestCase):
     def test_bounds(self):
         """max(xs) - log(n)/alpha <= LME(xs) <= max(xs) <= 0, so it stays a log truth degree."""

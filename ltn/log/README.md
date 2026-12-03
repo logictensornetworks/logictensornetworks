@@ -12,6 +12,7 @@ log-LTN uses the product t-norm and the maximum t-conorm, which are simple in lo
 
 | | LTN | log-LTN (`ltn.log.fuzzy_ops`) |
 |---|---|---|
+| `not A` | `1 - A` | `Not_Std`: `log(1 - exp(log A))`, see below |
 | `A and B` | `A * B` | `And_Sum`: `log A + log B` |
 | `A or B` | `max(A, B)` | `Or_LogMeanExp(alpha)`: a smooth max (or `Or_Max`) |
 | `forall x` | product | `Aggreg_Mean`: mean of log truth degrees (or `Aggreg_Sum`, the product) |
@@ -26,13 +27,18 @@ log-LTN uses the product t-norm and the maximum t-conorm, which are simple in lo
 
 ## Negation normal form
 
-There is no negation connective: computing `log(1 - P)` from `log P` would be unstable. Write
-formulas in **negation normal form**: rewrite `A -> B` as `not A or B`, and push negations down to
-the predicates with De Morgan's laws. Then ground each predicate with `P.log(...)` or its negation
-with `P.nlog(...)`, which returns `log(1 - P(...))`.
+Prefer formulas in **negation normal form**: rewrite `A -> B` as `not A or B`, and push negations
+down to the predicates with De Morgan's laws. Then ground each predicate with `P.log(...)` or its
+negation with `P.nlog(...)`, which returns `log(1 - P(...))` computed exactly from the logits.
 
 The paper shows that, with these semantics, the satisfaction of the rewritten formula is a lower
 bound of the satisfaction of the original one.
+
+To negate a formula that is not an atom, use `log.fuzzy_ops.Not_Std()`. It computes
+`log(1 - exp(x))` stably (`log.fuzzy_ops.log1mexp`), but cannot recover precision that is already
+lost: a formula whose truth degree rounds to 1 has a log truth degree of 0, and nothing tells how
+false its negation is. As in `ltn.fuzzy_ops`, `stable=True` (the default) scales truth degrees by
+`1 - eps` first, so that the negation stays finite, at `log(eps)` at worst.
 
 ## Predicates
 

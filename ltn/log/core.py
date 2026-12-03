@@ -1,8 +1,8 @@
 """log-LTN: grounding formulas with log truth degrees.
 
 See Badreddine et al., "logLTN: Differentiable Fuzzy Logic in the Logarithm Space"
-(https://arxiv.org/abs/2306.14546). Formulas must be in negation normal form: negations only
-apply to predicates, with `Predicate.nlog`.
+(https://arxiv.org/abs/2306.14546). Formulas are best written in negation normal form, with
+negations only on predicates (`Predicate.nlog`); `fuzzy_ops.Not_Std` negates other formulas.
 """
 
 from __future__ import annotations

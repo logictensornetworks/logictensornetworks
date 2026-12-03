@@ -4,7 +4,29 @@ They take and return log truth degrees, in (-inf, 0]. See Badreddine et al., "lo
 Differentiable Fuzzy Logic in the Logarithm Space" (https://arxiv.org/abs/2306.14546).
 """
 
+import numpy as np
 import tensorflow as tf
+
+from ltn import fuzzy_ops
+
+
+class Not_Std:
+    """Standard negation in log space: log(1 - x), from log(x).
+
+    Prefer formulas in negation normal form, with `Predicate.nlog`: it computes the negation of a
+    predicate from its logits, exactly. `Not_Std` is for negating a formula that is not an atom,
+    which loses precision when the formula is nearly true. With `stable=True`, as in
+    `ltn.fuzzy_ops`, the truth degree is first scaled by (1 - eps), so the result stays finite.
+    """
+
+    def __init__(self, stable=True):
+        self.stable = stable
+
+    def __call__(self, x, stable=None):
+        stable = self.stable if stable is None else stable
+        if stable:
+            x = x + np.log1p(-fuzzy_ops.eps)  # log((1 - eps) * exp(x))
+        return log1mexp(x)
 
 
 class And_Sum:
@@ -79,3 +101,18 @@ def log_mean_exp(xs, axis=None, keepdims=False):
     max_xs = tf.where(tf.math.is_finite(max_xs), max_xs, tf.zeros_like(max_xs))
     result = tf.math.log(tf.reduce_mean(tf.exp(xs - max_xs), axis=axis, keepdims=True)) + max_xs
     return result if keepdims else tf.squeeze(result, axis=axis)
+
+
+def log1mexp(x):
+    """log(1 - exp(x)) for x <= 0, computed stably.
+
+    Each formula is accurate on one side of -log(2) (Mächler, "Accurately Computing
+    log(1 - exp(-|a|))", 2012). Each branch only gets the inputs it is used for, so that the
+    other branch cannot send a NaN gradient through `tf.where`.
+    """
+    near_zero = x > -np.log(2.0)
+    x_near_zero = tf.where(near_zero, x, -1.0)
+    x_far = tf.where(near_zero, -1.0, x)
+    return tf.where(
+        near_zero, tf.math.log(-tf.math.expm1(x_near_zero)), tf.math.log1p(-tf.exp(x_far))
+    )
