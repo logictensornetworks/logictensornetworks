@@ -604,8 +604,7 @@ NOT_SUPPORTED = [
     ("include('Axioms/SET001-0.ax', *).",          "include of every formula, with *"),
     ("include('Axioms/SET001-0.ax', [a], space).", "include with a space name"),
     ("fof(x, unknown, p(a)).",                     "role unknown, an error situation"),
-    ("tff(x, axiom, p(a)).",                       "language tff"),
-    ("tff(x, type, p: $int > $o).",                "language tff, with characters fof lacks"),
+    ("tff(x, type, p: $int > $o).",                "TFF numeric theory"),
     ("thf(x, axiom, p).",                          "language thf"),
     ("thf(x, axiom, p @ a).",                      "language thf, with characters fof lacks"),
     ("tcf(x, axiom, p(a)).",                       "language tcf"),
@@ -964,7 +963,7 @@ def test_selected_name_must_be_in_the_file(library):
 
 @pytest.mark.parametrize(
     "text, error",
-    [("fof(b1, axiom, p(a) &).", SyntaxError), ("tff(b1, axiom, p).", NotImplementedError)],
+    [("fof(b1, axiom, p(a) &).", SyntaxError), ("thf(b1, axiom, p).", NotImplementedError)],
 )
 def test_error_in_an_included_file_names_the_file(library, text, error):
     write(library, "Axioms/B.ax", text)

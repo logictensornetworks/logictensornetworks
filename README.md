@@ -89,6 +89,7 @@ Building from source requires setuptools 77 or newer. pip fetches it automatical
 3. [Learning in LTN](https://nbviewer.jupyter.org/github/logictensornetworks/logictensornetworks/blob/master/tutorials/3-knowledgebase_and_learning.ipynb): using satisfiability of LTN formulas as a training objective,
 4. [Reasoning in LTN](https://nbviewer.jupyter.org/github/logictensornetworks/logictensornetworks/blob/master/tutorials/4-reasoning.ipynb): measuring if a formula is the logical consequence of a knowledgebase.
 5. [Writing LTN formulas with TPTP](tutorials/5-parser_and_tptp.ipynb): a companion using textual formulas with custom groundings, training and refutation.
+6. [Typed formulas and separate domains](tutorials/6-typed_formulas.ipynb): monomorphic TFF with custom domains, gradients and learning.
 
 The tutorials are implemented using jupyter notebooks.
 
