@@ -45,7 +45,7 @@ class MLP(tf.keras.Model):
         self.dropout = tf.keras.layers.Dropout(0.2)
         
     def call(self, inputs, training=False):
-        x = inputs[0]
+        x = inputs
         for dense in self.denses:
             x = dense(x)
             x = self.dropout(x, training=training)
@@ -119,7 +119,7 @@ def train_step(features, labels):
     sat = axioms(features, labels) # compute sat without dropout
     metrics_dict['train_sat_kb'](sat)
     # accuracy
-    predictions = p.logits_model([features])
+    predictions = p.logits_model(features)
     metrics_dict['train_accuracy'](tf.one_hot(labels,3),predictions)
     
 @tf.function
@@ -128,7 +128,7 @@ def test_step(features, labels):
     sat = axioms(features, labels, training=False)
     metrics_dict['test_sat_kb'](sat)
     # accuracy
-    predictions = p.logits_model([features])
+    predictions = p.logits_model(features)
     metrics_dict['test_accuracy'](tf.one_hot(labels,3),predictions)
 
 

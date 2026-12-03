@@ -64,13 +64,9 @@ from ltn import log
 tf.keras.utils.set_random_seed(0)
 x = ltn.Variable("x", np.random.normal(size=(8, 2)))
 labels = ltn.Variable("l", [0, 1, 2])
-classifier, regressor = tf.keras.layers.Dense(3), tf.keras.layers.Dense(1)
-# the logits model is called with the list of inputs, without the class index
-C = log.Predicate.FromLogits(lambda inputs: classifier(inputs[0]), activation_function="softmax")
+C = log.Predicate.FromLogits(tf.keras.layers.Dense(3), activation_function="softmax")
 Big = log.Predicate.FromLogits(
-    lambda inputs: regressor(inputs[0]),
-    activation_function="sigmoid",
-    with_class_indexing=False,
+    tf.keras.layers.Dense(1), activation_function="sigmoid", with_class_indexing=False
 )
 
 And = log.Wrapper_Connective(log.fuzzy_ops.And_Sum())

@@ -17,8 +17,8 @@ def array_allclose(actual, desired):
         return np.allclose(actual, desired) and (actual.shape == desired.shape)
 
 
-class ListInputLogits(tf.keras.Model):
-    """Logits model called with a list of inputs, as required by `Predicate.FromLogits`."""
+class Logits(tf.keras.Model):
+    """Logits model for `Predicate.FromLogits`."""
 
     def __init__(self, n_classes, dropout=0.0):
         super().__init__()
@@ -26,7 +26,7 @@ class ListInputLogits(tf.keras.Model):
         self.dense = tf.keras.layers.Dense(n_classes)
 
     def call(self, inputs, training=False):
-        return self.dense(self.dropout(inputs[0], training=training))
+        return self.dense(self.dropout(inputs, training=training))
 
 
 class TestConstant(unittest.TestCase):
@@ -292,15 +292,11 @@ class TestPredicate(unittest.TestCase):
         predicates_and_inputs = [
             (core.Predicate(dropout_model), x),
             (
-                core.Predicate.FromLogits(
-                    ListInputLogits(3, dropout=0.5), activation_function="softmax"
-                ),
+                core.Predicate.FromLogits(Logits(3, dropout=0.5), activation_function="softmax"),
                 [x, label],
             ),
             (
-                core.Predicate.FromLogits(
-                    ListInputLogits(3, dropout=0.5), activation_function="sigmoid"
-                ),
+                core.Predicate.FromLogits(Logits(3, dropout=0.5), activation_function="sigmoid"),
                 [x, label],
             ),
         ]
@@ -1027,8 +1023,8 @@ class TestDigitAdditionAxiom(unittest.TestCase):
         self.labels = np.array(
             [0.0, 1.0, 3.0, 4.0, 5.0]
         )  # no two digits sum to 5: the guard of the last pair is empty
-        self.logits_model = ListInputLogits(self.n_digits)
-        self.logits_model([self.images_x])  # builds the weights
+        self.logits_model = Logits(self.n_digits)
+        self.logits_model(self.images_x)  # builds the weights
         self.Digit = core.Predicate.FromLogits(self.logits_model, activation_function="softmax")
         self.d1 = core.Variable("d1", range(self.n_digits))
         self.d2 = core.Variable("d2", range(self.n_digits))
@@ -1056,8 +1052,8 @@ class TestDigitAdditionAxiom(unittest.TestCase):
         ).tensor
 
     def expected(self):
-        probs_x = tf.nn.softmax(self.logits_model([self.images_x])).numpy()
-        probs_y = tf.nn.softmax(self.logits_model([self.images_y])).numpy()
+        probs_x = tf.nn.softmax(self.logits_model(self.images_x)).numpy()
+        probs_y = tf.nn.softmax(self.logits_model(self.images_y)).numpy()
         sat_per_pair = []
         for p_x, p_y, label in zip(probs_x, probs_y, self.labels, strict=True):
             products = [

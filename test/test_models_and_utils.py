@@ -12,15 +12,15 @@ def array_allclose(actual, desired, atol=1e-6):
     return np.allclose(actual, desired, atol=atol) and actual.shape == desired.shape
 
 
-class ListInputLogits(tf.keras.Model):
-    """Logits model called with a list of inputs, as required by `Predicate.FromLogits`."""
+class Logits(tf.keras.Model):
+    """Logits model for `Predicate.FromLogits`."""
 
     def __init__(self, n_classes):
         super().__init__()
         self.dense = tf.keras.layers.Dense(n_classes)
 
     def call(self, inputs):
-        return self.dense(inputs[0])
+        return self.dense(inputs)
 
 
 class TestFromLogits(unittest.TestCase):
@@ -28,8 +28,8 @@ class TestFromLogits(unittest.TestCase):
         self.n_classes = 3
         self.x = core.Variable("x", np.random.default_rng(0).normal(size=(5, 2)))
         self.l = core.Variable("l", np.arange(self.n_classes))  # class indices
-        self.logits_model = ListInputLogits(self.n_classes)
-        self.logits = self.logits_model([self.x.tensor]).numpy()  # also builds the weights
+        self.logits_model = Logits(self.n_classes)
+        self.logits = self.logits_model(self.x.tensor).numpy()  # also builds the weights
 
     def test_softmax(self):
         P = core.Predicate.FromLogits(self.logits_model, activation_function="softmax")
@@ -46,12 +46,12 @@ class TestFromLogits(unittest.TestCase):
         self.assertTrue(array_allclose(phi.tensor, tf.math.sigmoid(self.logits)))
 
     def test_sigmoid_without_class_indexing(self):
-        logits_model = ListInputLogits(1)
-        logits = logits_model([self.x.tensor])
+        logits_model = Logits(1)
+        logits = logits_model(self.x.tensor)
         P = core.Predicate.FromLogits(
             logits_model, activation_function="sigmoid", with_class_indexing=False
         )
-        for inputs in [self.x, [self.x]]:  # the logits model gets a list either way
+        for inputs in [self.x, [self.x]]:  # the logits model gets a tensor either way
             phi = P(inputs)
             self.assertEqual(phi.free_vars, ["x"])
             self.assertTrue(array_allclose(phi.tensor, tf.math.sigmoid(logits)[:, 0]))
