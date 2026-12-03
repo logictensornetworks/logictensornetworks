@@ -23,7 +23,7 @@ appears (YAGNI).
 | --- | --- | --- |
 | `ltn/core.py` (~645 LOC) | Expressions, vars, predicates, functions, broadcast, quantifiers | ~76 `tf.*` uses: tensors, `GradientTape`, Keras `Model`/`Input`/`layers`, ragged masks |
 | `ltn/fuzzy_ops.py` | Fuzzy connectives and aggregators | Elementwise / reduce ops only (~20 uses) |
-| `ltn/utils.py` | Equality predicates, deprecated `LogitsToPredicateModel` | Same as above |
+| `ltn/utils.py` | Equality predicates, `Func_add` | Same as above |
 
 The Real Logic *ideas* (free vars, broadcast, diag, wrappers) are already
 framework-agnostic. The *implementation* is not: every tensor op and every model
