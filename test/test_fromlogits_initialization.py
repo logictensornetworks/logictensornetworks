@@ -24,9 +24,7 @@ class StatefulLogits(tf.keras.Model):
 
     def call(self, inputs, scale=1.0, offset=0.0, training=None, mask=None):
         self.calls.assign_add(1.0)
-        values = inputs[0]
-        if isinstance(mask, (list, tuple)):
-            mask = mask[0]
+        values = inputs
         if mask is not None:
             values = tf.where(mask, values, tf.zeros_like(values))
         return self.dense(values) * scale + offset
@@ -43,7 +41,7 @@ class TrainingLogits(tf.keras.Model):
         )
 
     def call(self, inputs, training=None):
-        values = self.norm(inputs[0], training=training)
+        values = self.norm(inputs, training=training)
         return self.dense(self.dropout(values, training=training))
 
 
@@ -74,7 +72,7 @@ class TestFromLogitsInitialization(unittest.TestCase):
                     ):
                         model = StatefulLogits(2 if indexing else 1)
                         if prebuilt:
-                            model([tf.ones([2, 2])])
+                            model(tf.ones([2, 2]))
                             model.dense.kernel.assign(tf.ones_like(model.dense.kernel) * 0.3)
                             weights_before = [id(w) for w in model.weights]
                             model.calls.assign(0.0)

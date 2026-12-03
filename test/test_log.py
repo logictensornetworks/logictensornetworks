@@ -12,17 +12,6 @@ def array_allclose(actual, desired, atol=1e-5):
     return np.allclose(actual, desired, atol=atol) and actual.shape == desired.shape
 
 
-class ListInputLogits(tf.keras.Model):
-    """Logits model called with a list of inputs, as required by `Predicate.FromLogits`."""
-
-    def __init__(self, n_classes):
-        super().__init__()
-        self.dense = tf.keras.layers.Dense(n_classes)
-
-    def call(self, inputs):
-        return self.dense(inputs[0])
-
-
 class TestLogSemantics(unittest.TestCase):
     """log-LTN computes the log of what LTN computes with the same (product/max) semantics."""
 
@@ -31,9 +20,9 @@ class TestLogSemantics(unittest.TestCase):
         self.x = ltn.Variable("x", np.random.normal(size=(5, 2)))
         self.y = ltn.Variable("y", np.random.normal(size=(4, 2)))
         self.l = ltn.Variable("l", np.arange(3))
-        self.C = log.Predicate.FromLogits(ListInputLogits(3), activation_function="softmax")
+        self.C = log.Predicate.FromLogits(tf.keras.layers.Dense(3), activation_function="softmax")
         self.A = log.Predicate.FromLogits(
-            ListInputLogits(1), activation_function="sigmoid", with_class_indexing=False
+            tf.keras.layers.Dense(1), activation_function="sigmoid", with_class_indexing=False
         )
 
     def test_formula_matches_ltn(self):
@@ -93,7 +82,7 @@ class TestStableLogNegations(unittest.TestCase):
         logits = tf.constant([[0.0], [10.0], [100.0], [1000.0], [10000.0]])
         x = ltn.Variable("x", logits)
         A = log.Predicate.FromLogits(
-            lambda inputs: inputs[0], activation_function="sigmoid", with_class_indexing=False
+            lambda logits: logits, activation_function="sigmoid", with_class_indexing=False
         )
         with tf.GradientTape() as tape:
             tape.watch(x.tensor)
@@ -107,7 +96,7 @@ class TestStableLogNegations(unittest.TestCase):
         logits = tf.constant([[1.0, 2.0, 3.0], [0.0, 0.0, 1000.0]])
         x = ltn.Variable("x", logits)
         labels = ltn.Variable("l", [0, 1, 2])
-        C = log.Predicate.FromLogits(lambda inputs: inputs[0], activation_function="softmax")
+        C = log.Predicate.FromLogits(lambda logits: logits, activation_function="softmax")
         with tf.GradientTape() as tape:
             tape.watch(x.tensor)
             nlog = C.nlog([x, labels]).tensor
@@ -254,9 +243,7 @@ class TestLogTraining(unittest.TestCase):
             [tf.keras.layers.Dense(16, activation="elu"), tf.keras.layers.Dense(1)]
         )
         A = log.Predicate.FromLogits(
-            lambda inputs: logits_model(inputs[0]),
-            activation_function="sigmoid",
-            with_class_indexing=False,
+            logits_model, activation_function="sigmoid", with_class_indexing=False
         )
         Forall = log.Wrapper_Quantifier(log.fuzzy_ops.Aggreg_Mean(), "forall")
         SatAgg = log.Wrapper_Formula_Aggregator(log.fuzzy_ops.Aggreg_Mean())

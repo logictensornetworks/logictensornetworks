@@ -256,9 +256,10 @@ class Predicate(_Model):
         logit per individual.
 
         Args:
-            logits_model: Model that outputs logits. It is always called with a list of inputs,
-                even for a single input: `logits_model([x])`. With class indexing, the class
-                indices are not passed to it.
+            logits_model: Model that outputs logits. Like the model of a `Predicate`, it is
+                called with a tensor for a single input, `logits_model(x)`, and with a list for
+                several, `logits_model([x, y])`. With class indexing, the class indices are not
+                passed to it.
             activation_function: "sigmoid" (independent classes) or "softmax" (exclusive classes).
             with_class_indexing: Whether the last input of the predicate indexes the classes.
                 Softmax requires it.
@@ -614,12 +615,10 @@ class _FromLogitsModel(tf.keras.Model):
         return super().__call__(inputs, _ltn_args=args, _ltn_kwargs=kwargs, **context_kwargs)
 
     def call(self, inputs, _ltn_args=(), _ltn_kwargs=None, training=None):
-        if self.with_class_indexing:
-            logits_inputs = inputs[:-1]
-        elif isinstance(inputs, (list, tuple)):
-            logits_inputs = inputs
-        else:  # a predicate called on a single term passes its tensor
-            logits_inputs = [inputs]
+        logits_inputs = inputs[:-1] if self.with_class_indexing else inputs
+        # like other Keras models: a list only for several inputs
+        if isinstance(logits_inputs, (list, tuple)) and len(logits_inputs) == 1:
+            logits_inputs = logits_inputs[0]
         model_kwargs = dict(_ltn_kwargs or {})
         if training is not None:
             model_kwargs["training"] = training
