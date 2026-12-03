@@ -5,7 +5,7 @@ Guidance for AI coding agents (and humans) working on LTN (Logic Tensor Networks
 ## Setup and commands
 
 The project uses [uv](https://docs.astral.sh/uv/). Dependencies are declared in
-`pyproject.toml` (core, the `examples` extra, and the `dev` group) and locked in `uv.lock`.
+`pyproject.toml` (core, the `examples` and `parser` extras, and the `dev` group) and locked in `uv.lock`.
 
 ```bash
 uv sync                                    # install dependencies (add --extra examples for examples/,
