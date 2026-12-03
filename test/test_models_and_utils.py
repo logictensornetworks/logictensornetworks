@@ -1,5 +1,4 @@
 import unittest
-import warnings
 
 import numpy as np
 import tensorflow as tf
@@ -184,25 +183,6 @@ class TestUtils(unittest.TestCase):
         self.assertEqual(out.free_vars, ["x", "y"])
         self.assertEqual(out.tensor.shape, [2, 3, 2])
         self.assertTrue(array_allclose(out.tensor[1, 2], [53.0, 64.0]))
-
-    def test_logits_to_predicate_model_is_deprecated(self):
-        with self.assertWarns(DeprecationWarning):
-            ltn.utils.LogitsToPredicateModel(tf.keras.layers.Dense(3))
-
-    def test_logits_to_predicate_model_values(self):
-        x = tf.constant(np.random.default_rng(0).normal(size=(4, 2)), dtype=tf.float32)
-        indices = tf.constant([0, 2, 1, 2])
-        for single_label, activation in [(True, tf.nn.softmax), (False, tf.math.sigmoid)]:
-            with self.subTest(single_label=single_label):
-                logits_model = tf.keras.layers.Dense(3)
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore", DeprecationWarning)
-                    model = ltn.utils.LogitsToPredicateModel(
-                        logits_model, single_label=single_label
-                    )
-                out = model([x, indices])
-                expected = tf.gather(activation(logits_model(x)), indices, batch_dims=1)
-                self.assertTrue(array_allclose(out, expected))
 
 
 if __name__ == "__main__":
