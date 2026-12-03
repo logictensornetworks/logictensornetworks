@@ -48,7 +48,6 @@ class Predicate(core.Predicate):
         """Like `ltn.Predicate.FromLogits`, with `log` and `nlog` computed stably from logits."""
         predicate = super().FromLogits(logits_model, activation_function, with_class_indexing)
         log_activation, nlog_activation = _LOG_ACTIVATIONS[activation_function]
-        with_class_indexing = with_class_indexing or activation_function == "softmax"
         predicate._log_model, predicate._nlog_model = (
             core._Model(
                 core._FromLogitsModel(

@@ -51,9 +51,22 @@ class TestFromLogits(unittest.TestCase):
         P = core.Predicate.FromLogits(
             logits_model, activation_function="sigmoid", with_class_indexing=False
         )
-        phi = P([self.x])
-        self.assertEqual(phi.free_vars, ["x"])
-        self.assertTrue(array_allclose(phi.tensor, tf.math.sigmoid(logits)[:, 0]))
+        for inputs in [self.x, [self.x]]:  # the logits model gets a list either way
+            phi = P(inputs)
+            self.assertEqual(phi.free_vars, ["x"])
+            self.assertTrue(array_allclose(phi.tensor, tf.math.sigmoid(logits)[:, 0]))
+
+    def test_softmax_requires_class_indexing(self):
+        with self.assertRaises(ValueError):
+            core.Predicate.FromLogits(
+                self.logits_model, activation_function="softmax", with_class_indexing=False
+            )
+
+    def test_unknown_argument(self):
+        with self.assertRaises(TypeError):
+            core.Predicate.FromLogits(
+                self.logits_model, activation_function="sigmoid", with_class_indexng=False
+            )
 
     def test_index_with_constant(self):
         P = core.Predicate.FromLogits(self.logits_model, activation_function="softmax")

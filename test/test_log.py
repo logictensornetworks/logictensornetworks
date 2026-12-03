@@ -32,9 +32,8 @@ class TestLogSemantics(unittest.TestCase):
         self.y = ltn.Variable("y", np.random.normal(size=(4, 2)))
         self.l = ltn.Variable("l", np.arange(3))
         self.C = log.Predicate.FromLogits(ListInputLogits(3), activation_function="softmax")
-        # called on a single term without class indexing, the logits model gets a tensor
         self.A = log.Predicate.FromLogits(
-            tf.keras.layers.Dense(1), activation_function="sigmoid", with_class_indexing=False
+            ListInputLogits(1), activation_function="sigmoid", with_class_indexing=False
         )
 
     def test_formula_matches_ltn(self):
@@ -94,7 +93,7 @@ class TestStableLogNegations(unittest.TestCase):
         logits = tf.constant([[0.0], [10.0], [100.0], [1000.0], [10000.0]])
         x = ltn.Variable("x", logits)
         A = log.Predicate.FromLogits(
-            lambda logits: logits, activation_function="sigmoid", with_class_indexing=False
+            lambda inputs: inputs[0], activation_function="sigmoid", with_class_indexing=False
         )
         with tf.GradientTape() as tape:
             tape.watch(x.tensor)
@@ -255,7 +254,9 @@ class TestLogTraining(unittest.TestCase):
             [tf.keras.layers.Dense(16, activation="elu"), tf.keras.layers.Dense(1)]
         )
         A = log.Predicate.FromLogits(
-            logits_model, activation_function="sigmoid", with_class_indexing=False
+            lambda inputs: logits_model(inputs[0]),
+            activation_function="sigmoid",
+            with_class_indexing=False,
         )
         Forall = log.Wrapper_Quantifier(log.fuzzy_ops.Aggreg_Mean(), "forall")
         SatAgg = log.Wrapper_Formula_Aggregator(log.fuzzy_ops.Aggreg_Mean())
