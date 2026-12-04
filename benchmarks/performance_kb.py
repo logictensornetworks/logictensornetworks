@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -63,6 +64,7 @@ def _model(native: Any, backend: str) -> Any:
         class Relation(native.keras.Model):
             def __init__(self) -> None:
                 super().__init__(name="benchmark_relation")
+                self.matmul_observer = None
                 self.weight = self.add_weight(
                     name="weight",
                     shape=weights.shape,
@@ -77,7 +79,10 @@ def _model(native: Any, backend: str) -> Any:
                 )
 
             def call(self, inputs: list[Any], training: bool = False) -> Any:
-                return native.sigmoid(native.concat(inputs, axis=1) @ self.weight + self.bias)
+                value = native.concat(inputs, axis=1) @ self.weight
+                if self.matmul_observer is not None and native.executing_eagerly():
+                    self.matmul_observer(value)
+                return native.sigmoid(value + self.bias)
 
         return Relation()
     if backend == "torch":
@@ -85,11 +90,15 @@ def _model(native: Any, backend: str) -> Any:
         class Relation(native.nn.Module):
             def __init__(self) -> None:
                 super().__init__()
+                self.matmul_observer = None
                 self.weight = native.nn.Parameter(native.tensor(weights, dtype=native.float32))
                 self.bias = native.nn.Parameter(native.tensor(bias, dtype=native.float32))
 
             def forward(self, inputs: list[Any]) -> Any:
-                return native.sigmoid(native.cat(inputs, dim=1) @ self.weight + self.bias)
+                value = native.cat(inputs, dim=1) @ self.weight
+                if self.matmul_observer is not None:
+                    self.matmul_observer(value)
+                return native.sigmoid(value + self.bias)
 
         return Relation()
     raise ValueError(f"Unsupported benchmark backend: {backend}.")
@@ -138,10 +147,15 @@ def build(ltn: Any, native: Any, backend: str, case: dict[str, Any]) -> dict[str
     def parameters() -> list[Any]:
         return [model.weight, model.bias]
 
+    def set_matmul_observer(observer: Callable[[Any], None] | None) -> None:
+        """Observe eager matrix-multiplication outputs, or disable observation with None."""
+        model.matmul_observer = observer
+
     return {
         "evaluate": evaluate,
         "parameters": parameters,
         "grounding": grounding,
         "units": units,
         "details": details,
+        "set_matmul_observer": set_matmul_observer,
     }

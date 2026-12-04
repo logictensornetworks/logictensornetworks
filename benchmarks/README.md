@@ -1,5 +1,9 @@
 # Backend performance comparisons
 
+For Apple GPU checks, use the [Mac validation guide](accelerators_README.md).
+It runs TensorFlow Metal and PyTorch MPS alongside CPU controls and packages
+results and failures into ZIP files. The scripts below remain CPU-only.
+
 See the [recorded CPU comparison and stress-test results](../reports/backend-performance.md)
 for timings, memory use, numerical limitations and architecture recommendations.
 

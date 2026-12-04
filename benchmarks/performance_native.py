@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from types import ModuleType
 from typing import Any
 
@@ -29,11 +30,18 @@ def _model(native: ModuleType, backend: str, arrays: list[np.ndarray], neural: b
         elu = native.nn.functional.elu
         sigmoid = native.sigmoid
 
-    def forward(inputs: list[Any], parameters: list[Any]) -> Any:
+    def forward(
+        inputs: list[Any], parameters: list[Any], observer: Callable[[Any], None] | None
+    ) -> Any:
         value = inputs[0] if neural else concatenate(inputs)
         pairs = list(zip(parameters[::2], parameters[1::2], strict=True))
         for index, (kernel, bias) in enumerate(pairs):
-            value = native.matmul(value, kernel) + bias
+            value = native.matmul(value, kernel)
+            # Observe the operation itself, before an activation or device copy.
+            # Keras may first call this model symbolically while inferring its build state.
+            if observer is not None and (backend != "tensorflow" or native.executing_eagerly()):
+                observer(value)
+            value = value + bias
             if index < len(pairs) - 1:
                 value = elu(value)
         if neural:
@@ -47,6 +55,7 @@ def _model(native: ModuleType, backend: str, arrays: list[np.ndarray], neural: b
         class Model(native.keras.Model):
             def __init__(self) -> None:
                 super().__init__(name="benchmark_native_model")
+                self.matmul_observer = None
                 self.coefficients = [
                     self.add_weight(
                         name=f"parameter_{index}",
@@ -59,19 +68,20 @@ def _model(native: ModuleType, backend: str, arrays: list[np.ndarray], neural: b
                 ]
 
             def call(self, inputs: list[Any], training: bool | None = None) -> Any:
-                return forward(inputs, self.coefficients)
+                return forward(inputs, self.coefficients, self.matmul_observer)
 
     else:
 
         class Model(native.nn.Module):
             def __init__(self) -> None:
                 super().__init__()
+                self.matmul_observer = None
                 self.coefficients = native.nn.ParameterList(
                     [native.nn.Parameter(native.tensor(value)) for value in arrays]
                 )
 
             def forward(self, inputs: list[Any]) -> Any:
-                return forward(inputs, list(self.coefficients))
+                return forward(inputs, list(self.coefficients), self.matmul_observer)
 
     return Model()
 
@@ -169,9 +179,14 @@ def build(ltn: ModuleType, native: ModuleType, backend: str, case: dict[str, Any
             evaluated_pairs=units,
         )
 
+    def set_matmul_observer(observer: Callable[[Any], None] | None) -> None:
+        """Observe eager matrix-multiplication outputs, or disable observation with None."""
+        model.matmul_observer = observer
+
     return {
         "evaluate": evaluate,
         "parameters": lambda: list(model.coefficients),
         "units": units,
         "details": details,
+        "set_matmul_observer": set_matmul_observer,
     }

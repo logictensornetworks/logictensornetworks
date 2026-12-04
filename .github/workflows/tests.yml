@@ -124,7 +124,7 @@ jobs:
     # Legacy tests use TensorFlow directly. These tests cover the shared API in
     # isolated backend processes, plus the framework-independent TFF reader.
     - name: Run Torch and parser tests
-      run: python -m pytest test/test_backend*.py test/test_tff.py -v
+      run: python -m pytest test/test_backend*.py test/test_tff.py test/test_accelerator*.py -v
     - name: Test the built Torch package
       run: |
         uv build --wheel --out-dir dist
@@ -150,4 +150,4 @@ jobs:
         uv pip install -e ".[tensorflow,torch,parser]" --group dev
         python -c "import tensorflow as tf, torch; print('tensorflow', tf.__version__, '| torch', torch.__version__)"
     - name: Compare backend behavior
-      run: python -m pytest test/test_backend*.py -v
+      run: python -m pytest test/test_backend*.py test/test_accelerator*.py -v
