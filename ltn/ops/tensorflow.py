@@ -109,6 +109,11 @@ def is_trainable(value: Any) -> builtins.bool:
     return getattr(value, "trainable", False)
 
 
+def align_scalar_devices(values: Sequence[Any]) -> list[Any]:
+    """Leave logical operand placement to TensorFlow's native device handling."""
+    return list(values)
+
+
 def to_numpy(value: tf.Tensor | tf.Variable) -> np.ndarray | np.generic:
     """Read an eager value as a NumPy array."""
     return value.numpy()
