@@ -68,9 +68,7 @@ class AcceleratorWorkerTests(unittest.TestCase):
         self.assertTrue(all(record["checks"].values()))
         self.assertTrue(all(device == "cpu" for device in record["placement"]["parameters"]))
         self.assertEqual(record["placement"]["initial_output"], "cpu")
-        self.assertTrue(
-            all(device == "cpu" for device in record["placement"]["initial_gradients"])
-        )
+        self.assertTrue(all(device == "cpu" for device in record["placement"]["initial_gradients"]))
         for initial, gradient, updated, final in zip(
             record["initial_parameters"],
             record["initial_gradients"],
@@ -86,7 +84,10 @@ class AcceleratorWorkerTests(unittest.TestCase):
         self.assertGreater(record["timing"]["first_training_step_s"], 0)
         self.assertGreater(record["timing"]["warm_training_s"], 0)
 
-    @unittest.skipUnless(importlib.util.find_spec("tensorflow"), "TensorFlow is not installed")
+    @unittest.skipUnless(
+        all(importlib.util.find_spec(name) for name in ("tensorflow", "lark")),
+        "TensorFlow and the parser extra are required",
+    )
     def test_tensorflow_cpu_typed_grounding_trains(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             result, output = self.run_worker(
@@ -120,6 +121,18 @@ class AcceleratorWorkerTests(unittest.TestCase):
             result, _ = self.run_worker(directory, "torch", {"kind": "neural", "n": 2})
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(output.read_text(), "previous evidence\n")
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
+    def test_invalid_numeric_input_still_writes_valid_error_json(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            result, output = self.run_worker(
+                directory, "torch", {"kind": "relations", "n": 2, "lr": float("nan")}
+            )
+            self.assertNotEqual(result.returncode, 0)
+            record = json.loads(output.read_text())
+        self.assertEqual(record["status"], "error")
+        self.assertIn("finite and positive", record["error"])
+        self.assertIsNone(record["case"]["lr"])
 
 
 if __name__ == "__main__":

@@ -2,12 +2,22 @@
 
 import json
 import math
-from pathlib import Path
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
+from pathlib import Path
 
-from benchmarks.accelerators import compare_pair, make_archive, matrix, prepare_output
+from benchmarks.accelerators import (
+    compare_pair,
+    make_archive,
+    matrix,
+    prepare_output,
+    read_worker_result,
+    run_process,
+)
 
 
 def record() -> dict:
@@ -25,6 +35,32 @@ def record() -> dict:
 
 
 class TestAcceleratorResults(unittest.TestCase):
+    def test_aborted_worker_keeps_exit_code_when_reserved_json_is_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "result.json"
+            path.touch()
+            result = read_worker_result(path, -6)
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["exit_code"], -6)
+        self.assertIn("result", result["error"])
+
+    def test_timeout_terminates_worker_and_preserves_log(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            log_path = Path(temporary) / "worker.log"
+            with log_path.open("w") as log, self.assertRaises(subprocess.TimeoutExpired):
+                run_process(
+                    [
+                        sys.executable,
+                        "-c",
+                        "import time; print('started', flush=True); time.sleep(30)",
+                    ],
+                    Path(temporary),
+                    dict(os.environ),
+                    log,
+                    0.5,
+                )
+            self.assertIn("started", log_path.read_text())
+
     def test_identical_results_pass_and_gradient_mismatch_is_retained(self) -> None:
         left, right = record(), record()
         self.assertEqual(compare_pair(left, right)["status"], "ok")
@@ -65,6 +101,8 @@ class TestAcceleratorResults(unittest.TestCase):
     def test_smoke_covers_both_backends_and_devices_without_large_jobs(self) -> None:
         jobs = matrix("smoke", ("torch", "tensorflow"), ("cpu", "gpu"), 1)
         self.assertEqual(len(jobs), 16)
-        self.assertEqual({job["case"]["kind"] for job in jobs}, {"checks", "neural", "relations", "kb_facts"})
+        self.assertEqual(
+            {job["case"]["kind"] for job in jobs}, {"checks", "neural", "relations", "kb_facts"}
+        )
         self.assertEqual({job["device"] for job in jobs}, {"cpu", "gpu"})
         self.assertTrue(all(job["steps"] == 3 for job in jobs))
