@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from ltn import nn, ops
@@ -354,8 +354,16 @@ def diag_lock(*variables: Variable) -> list[Variable]:
         var.free_vars = [var.locked_diag_label]
 
 
-def as_tensors(expressions: list[Expression]) -> list[Any]:
+def as_tensors(expressions: Sequence[Expression]) -> list[Any]:
     return [expr.tensor for expr in expressions]
+
+
+def _align_formula_devices(wffs: Sequence[Formula]) -> list[Formula]:
+    """Copy formulas, aligning fixed scalar truths before their dimensions expand."""
+    tensors = ops.align_scalar_devices(as_tensors(wffs))
+    return [
+        Formula(tensor, wff.free_vars.copy()) for wff, tensor in zip(wffs, tensors, strict=True)
+    ]
 
 
 def broadcast_exprs(exprs: list[Expression], in_place: bool = False) -> list[Expression]:
@@ -395,7 +403,7 @@ class Wrapper_Connective:
                     f"The operands of a LTN connective should be instances of {Formula}. "
                     f"Got an instance of {type(x)} instead."
                 )
-        wffs = broadcast_exprs(wffs)
+        wffs = broadcast_exprs(_align_formula_devices(wffs), in_place=True)
         try:
             t_result = self.connective_op(*as_tensors(wffs), **kwargs)
         except ops.shape_error as err:
@@ -442,6 +450,7 @@ class Wrapper_Quantifier:
                     f"The mask argument should be an instance of {Formula}. "
                     f"Got an instance of {type(mask)} instead."
                 )
+            wff, mask = _align_formula_devices([wff, mask])
             mask = transpose_free_vars(
                 mask,
                 new_var_order=[
@@ -491,7 +500,8 @@ class Wrapper_Formula_Aggregator:
         for wff in wffs:
             if wff.free_vars:  # list not empty
                 raise ValueError("Some formulas still contain free variables.")
-        t_result = self.aggreg_op(ops.stack(as_tensors(wffs)), **kwargs)
+        tensors = ops.align_scalar_devices(as_tensors(wffs))
+        t_result = self.aggreg_op(ops.stack(tensors), **kwargs)
         result = Formula(t_result, free_vars=[])
         return result
 
