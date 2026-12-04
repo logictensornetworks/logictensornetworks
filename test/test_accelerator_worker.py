@@ -35,6 +35,8 @@ class AcceleratorWorkerTests(unittest.TestCase):
         device: str = "cpu",
         steps: int = 1,
         tf_placement: str | None = None,
+        accelerator: str | None = None,
+        tf32: str | None = None,
     ) -> tuple[subprocess.CompletedProcess, Path]:
         """Run the CLI in a fresh interpreter, with bounded CPU resources."""
         output = Path(directory) / "result.json"
@@ -53,6 +55,8 @@ class AcceleratorWorkerTests(unittest.TestCase):
                 "--steps",
                 str(steps),
                 *(["--tf-placement", tf_placement] if tf_placement is not None else []),
+                *(["--accelerator", accelerator] if accelerator is not None else []),
+                *(["--tf32", tf32] if tf32 is not None else []),
             ],
             cwd=ROOT,
             env={
@@ -79,6 +83,9 @@ class AcceleratorWorkerTests(unittest.TestCase):
             record = json.loads(output.read_text())
         self.assertEqual(record["status"], "ok")
         self.assertEqual(record["tf_placement"], "strict")
+        self.assertEqual(record["accelerator"], "apple")
+        self.assertEqual(record["tf32"], "disabled")
+        self.assertFalse(record["precision"]["applicable"])
         self.assertEqual(record["execution_target"], "torch-cpu")
         self.assertTrue(all(record["checks"].values()))
         # Only the initial two-layer forward is observed, never subsequent training.
@@ -113,6 +120,7 @@ class AcceleratorWorkerTests(unittest.TestCase):
                 {"kind": "typed", "n": 3, "labels": 2},
                 steps=2,
                 tf_placement="mixed",
+                accelerator="cuda",
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             record = json.loads(output.read_text())
@@ -120,6 +128,8 @@ class AcceleratorWorkerTests(unittest.TestCase):
         self.assertEqual(record["tf_placement"], "mixed")
         self.assertEqual(record["tensorflow_placement_policy"], "strict")
         self.assertEqual(record["execution_target"], "tensorflow-cpu")
+        self.assertEqual(record["accelerator"], "cuda")
+        self.assertFalse(record["precision"]["applicable"])
         self.assertFalse(record["device_info"]["soft_device_placement"])
         self.assertEqual(len(record["placement"]["model_matmuls"]), 1)
         self.assertTrue(all(record["checks"].values()))
@@ -220,6 +230,204 @@ class AcceleratorWorkerTests(unittest.TestCase):
             native.config.list_physical_devices.return_value = []
             with self.assertRaisesRegex(RuntimeError, "No available TensorFlow Apple GPU"):
                 accelerator_worker._configure("tensorflow", "gpu", "mixed")
+
+    def test_torch_cuda_requires_native_support_and_controls_both_precision_api_families(
+        self,
+    ) -> None:
+        for modern in (False, True):
+            with self.subTest(modern=modern):
+                matmul = SimpleNamespace(
+                    **({"fp32_precision": "tf32"} if modern else {"allow_tf32": True})
+                )
+                cudnn = SimpleNamespace(
+                    version=lambda: 91002,
+                    **(
+                        {
+                            "fp32_precision": "tf32",
+                            "conv": SimpleNamespace(fp32_precision="tf32"),
+                            "rnn": SimpleNamespace(fp32_precision="tf32"),
+                        }
+                        if modern
+                        else {"allow_tf32": True}
+                    ),
+                )
+                native = SimpleNamespace(
+                    cuda=Mock(),
+                    backends=SimpleNamespace(
+                        cuda=SimpleNamespace(matmul=matmul), cudnn=cudnn, fp32_precision="ieee"
+                    ),
+                    version=SimpleNamespace(cuda="12.8"),
+                    set_num_threads=Mock(),
+                    set_num_interop_threads=Mock(),
+                    set_default_dtype=Mock(),
+                    manual_seed=Mock(),
+                    float32="float32",
+                )
+                native.cuda.is_available.return_value = True
+                native.cuda.get_device_properties.return_value = SimpleNamespace(
+                    name="NVIDIA test GPU", major=8, minor=9, total_memory=24 * 1024**3
+                )
+                with patch.dict(os.environ), patch.dict(sys.modules, {"torch": native}):
+                    os.environ["NVIDIA_TF32_OVERRIDE"] = "1"
+                    os.environ["TORCH_ALLOW_TF32_CUBLAS_OVERRIDE"] = "1"
+                    _, device, info = accelerator_worker._configure(
+                        "torch", "gpu", accelerator="cuda", tf32="default"
+                    )
+                    self.assertEqual(device, "cuda:0")
+                    self.assertEqual(info["cuda_version"], "12.8")
+                    self.assertEqual(info["device_details"]["name"], "NVIDIA test GPU")
+                    if modern:
+                        self.assertEqual(info["precision"]["global_fp32_precision"], "ieee")
+                    self.assertEqual(os.environ["NVIDIA_TF32_OVERRIDE"], "1")
+                    self.assertEqual(
+                        getattr(matmul, "fp32_precision" if modern else "allow_tf32"),
+                        "tf32" if modern else True,
+                    )
+                    _, _, info = accelerator_worker._configure("torch", "gpu", accelerator="cuda")
+                    self.assertEqual(os.environ["NVIDIA_TF32_OVERRIDE"], "0")
+                    self.assertEqual(os.environ["TORCH_ALLOW_TF32_CUBLAS_OVERRIDE"], "0")
+                    self.assertTrue(info["precision"]["applicable"])
+                    if modern:
+                        self.assertEqual(matmul.fp32_precision, "ieee")
+                        self.assertEqual(cudnn.fp32_precision, "ieee")
+                        self.assertEqual(cudnn.conv.fp32_precision, "ieee")
+                        self.assertEqual(cudnn.rnn.fp32_precision, "ieee")
+                        self.assertEqual(info["precision"]["matmul_fp32_precision"], "ieee")
+                    else:
+                        self.assertIs(matmul.allow_tf32, False)
+                        self.assertIs(cudnn.allow_tf32, False)
+                        self.assertIs(info["precision"]["matmul_allow_tf32"], False)
+                    native.cuda.is_available.return_value = False
+                    with self.assertRaisesRegex(RuntimeError, "CUDA"):
+                        accelerator_worker._configure("torch", "gpu", accelerator="cuda")
+                    native.cuda.is_available.return_value = True
+                    native.version.cuda = None
+                    with self.assertRaisesRegex(RuntimeError, "built with CUDA"):
+                        accelerator_worker._configure("torch", "gpu", accelerator="cuda")
+
+    def test_tensorflow_cuda_requires_cuda_build_and_gpu_and_records_precision(self) -> None:
+        native = SimpleNamespace(
+            config=Mock(),
+            test=Mock(),
+            sysconfig=Mock(),
+            keras=SimpleNamespace(mixed_precision=Mock(), utils=Mock()),
+        )
+        physical = SimpleNamespace(name="/physical_device:GPU:0")
+        native.config.list_physical_devices.return_value = [physical]
+        native.test.is_built_with_cuda.return_value = True
+        native.sysconfig.get_build_info.return_value = {
+            "cuda_version": "12.5",
+            "cudnn_version": "9",
+        }
+        native.config.experimental.get_device_details.return_value = {
+            "device_name": "NVIDIA test GPU",
+            "compute_capability": (8, 9),
+        }
+        native.config.experimental.tensor_float_32_execution_enabled.return_value = False
+        with patch.dict(os.environ), patch.dict(sys.modules, {"tensorflow": native}):
+            _, device, info = accelerator_worker._configure("tensorflow", "gpu", accelerator="cuda")
+            self.assertEqual(device, "/GPU:0")
+            native.config.set_soft_device_placement.assert_called_with(False)
+            native.config.experimental.enable_tensor_float_32_execution.assert_called_once_with(
+                False
+            )
+            self.assertFalse(info["precision"]["tf32_execution_enabled"])
+            self.assertEqual(info["build_info"]["cuda_version"], "12.5")
+            self.assertEqual(info["device_details"]["device_name"], "NVIDIA test GPU")
+            native.config.experimental.enable_tensor_float_32_execution.reset_mock()
+            accelerator_worker._configure("tensorflow", "gpu", accelerator="cuda", tf32="default")
+            native.config.experimental.enable_tensor_float_32_execution.assert_not_called()
+            native.test.is_built_with_cuda.return_value = False
+            with self.assertRaisesRegex(RuntimeError, "built with CUDA"):
+                accelerator_worker._configure("tensorflow", "gpu", accelerator="cuda")
+            native.test.is_built_with_cuda.return_value = True
+            native.config.list_physical_devices.return_value = []
+            with self.assertRaisesRegex(RuntimeError, "CUDA GPU"):
+                accelerator_worker._configure("tensorflow", "gpu", "mixed", accelerator="cuda")
+
+    def test_cuda_synchronization_and_peak_memory_use_selected_device(self) -> None:
+        native = SimpleNamespace(cuda=Mock())
+        native.cuda.memory_allocated.return_value = 10
+        native.cuda.max_memory_allocated.return_value = 20
+        native.cuda.memory_reserved.return_value = 30
+        native.cuda.max_memory_reserved.return_value = 40
+        accelerator_worker._synchronize(native, "torch", "cuda:0", [])
+        native.cuda.synchronize.assert_called_once_with("cuda:0")
+        reset = accelerator_worker._reset_peak_memory(native, "torch", "cuda:0", "cuda")
+        native.cuda.reset_peak_memory_stats.assert_called_once_with("cuda:0")
+        self.assertTrue(reset["peak_stats_reset"])
+        memory = accelerator_worker._memory(native, "torch", "cuda:0")
+        self.assertEqual(memory["peak_allocated_bytes"], 20)
+        self.assertEqual(memory["peak_reserved_bytes"], 40)
+        native.cuda.reset_peak_memory_stats.reset_mock()
+        accelerator_worker._reset_peak_memory(native, "torch", "cpu", "cuda")
+        native.cuda.reset_peak_memory_stats.assert_not_called()
+        tensorflow = SimpleNamespace(config=Mock())
+        tensorflow.config.experimental.get_memory_info.return_value = {"current": 10, "peak": 20}
+        reset = accelerator_worker._reset_peak_memory(tensorflow, "tensorflow", "/GPU:0", "cuda")
+        tensorflow.config.experimental.reset_memory_stats.assert_called_once_with("GPU:0")
+        self.assertTrue(reset["peak_stats_reset"])
+        self.assertEqual(accelerator_worker._memory(tensorflow, "tensorflow", "/GPU:0")["peak"], 20)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
+    def test_cuda_lane_cpu_dry_run_keeps_cpu_training(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            result, output = self.run_worker(
+                directory, "torch", {"kind": "relations", "n": 2}, accelerator="cuda"
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            record = json.loads(output.read_text())
+        self.assertEqual(record["execution_target"], "torch-cpu")
+        self.assertFalse(record["precision"]["applicable"])
+        self.assertEqual(record["placement"]["parameters"], ["cpu", "cpu"])
+        self.assertTrue(record["device_info"]["cuda_hidden_for_cpu"])
+        self.assertGreater(record["final_sat"], record["initial_sat"])
+
+    def test_native_cuda_training_when_available(self) -> None:
+        checked = False
+        for backend in ("torch", "tensorflow"):
+            if not importlib.util.find_spec(backend):
+                continue
+            expression = (
+                "bool(native.version.cuda and native.cuda.is_available())"
+                if backend == "torch"
+                else (
+                    "native.test.is_built_with_cuda() "
+                    "and bool(native.config.list_physical_devices('GPU'))"
+                )
+            )
+            probe = subprocess.run(
+                [sys.executable, "-c", f"import {backend} as native; print({expression})"],
+                capture_output=True,
+                text=True,
+                timeout=45,
+                env={**os.environ, "TF_CPP_MIN_LOG_LEVEL": "3"},
+            )
+            self.assertEqual(probe.returncode, 0, probe.stdout + probe.stderr)
+            if probe.stdout.strip().splitlines()[-1] != "True":
+                continue
+            checked = True
+            with self.subTest(backend=backend), tempfile.TemporaryDirectory() as directory:
+                result, output = self.run_worker(
+                    directory,
+                    backend,
+                    {"kind": "neural", "n": 8, "d": 2, "width": 4, "hidden": 1},
+                    device="gpu",
+                    accelerator="cuda",
+                )
+                record = json.loads(output.read_text())
+                self.assertEqual(result.returncode, 0, str(record) + result.stderr)
+                self.assertEqual(
+                    record["execution_target"],
+                    "torch-cuda" if backend == "torch" else "tensorflow-cuda-strict",
+                )
+                self.assertTrue(all(record["checks"].values()))
+                self.assertTrue(record["precision"]["applicable"])
+                self.assertTrue(record["memory"]["peak_stats_reset"])
+                self.assertEqual(record["memory"]["measurement_scope"], "timed_training")
+                self.assertGreater(record["final_sat"], record["initial_sat"])
+        if not checked:
+            self.skipTest("No installed backend has an available native CUDA GPU")
 
 
 if __name__ == "__main__":
