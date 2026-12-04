@@ -8,16 +8,43 @@ from typing import Any
 import numpy as np
 
 
-def run_checks(ltn: Any, native: Any, backend: str, device: str) -> list[dict[str, Any]]:
+def _device_matches(found: str, backend: str, device: str) -> bool:
+    if backend == "torch":
+        return found.split(":")[0] == device.split(":")[0]
+    return found.upper().endswith(device.upper().lstrip("/"))
+
+
+def _host_results_allowed(backend: str, device: str, tf_placement: str) -> bool:
+    return backend == "tensorflow" and "GPU:" in device.upper() and tf_placement == "mixed"
+
+
+def _result_device_matches(
+    found: str, backend: str, device: str, tf_placement: str = "strict"
+) -> bool:
+    return _device_matches(found, backend, device) or (
+        _host_results_allowed(backend, device, tf_placement)
+        and _device_matches(found, "tensorflow", "/CPU:0")
+    )
+
+
+def run_checks(
+    ltn: Any, native: Any, backend: str, device: str, tf_placement: str = "strict"
+) -> list[dict[str, Any]]:
     """Run independent behavior checks, preserving each failure and observed device placement.
 
     Call inside the worker's default device context. The two parser literal probes deliberately
     clear that context while retaining explicitly placed model parameters and domain tensors.
     Array copies to CPU are used only for verification after native execution and device checks.
+    Mixed TensorFlow GPU policy permits host results and gradients, while source tensors,
+    model parameters and actual model matrix multiplications still require the requested device.
     """
     if backend not in ("tensorflow", "torch"):
         raise ValueError(f"Unknown backend: {backend}.")
+    if tf_placement not in ("strict", "mixed"):
+        raise ValueError(f"Unknown TensorFlow placement policy: {tf_placement}.")
     torch = backend == "torch"
+    allow_host = _host_results_allowed(backend, device, tf_placement)
+    model_matmuls: list[str] = []
 
     def tensor(values: Any, parameter: bool = False) -> Any:
         if torch:
@@ -36,16 +63,20 @@ def run_checks(ltn: Any, native: Any, backend: str, device: str) -> list[dict[st
             value = value.value  # Keras 3 variables wrap a native resource variable.
         return str(value.device)
 
-    def require_device(value: Any) -> str:
+    def require_device(value: Any, *, result: bool = False) -> str:
         found = placement(value)
         matches = (
-            found.split(":")[0] == device.split(":")[0]
-            if torch
-            else found.upper().endswith(device.upper().lstrip("/"))
+            _result_device_matches(found, backend, device, tf_placement)
+            if result
+            else _device_matches(found, backend, device)
         )
         if not matches:
             raise AssertionError(f"Expected execution on {device}, observed {found}.")
         return found
+
+    def observe_matmul(value: Any) -> None:
+        model_matmuls.append(placement(value))
+        require_device(value)
 
     def concatenate(values: list[Any], axis: int) -> Any:
         return native.cat(values, dim=axis) if torch else native.concat(values, axis=axis)
@@ -65,13 +96,13 @@ def run_checks(ltn: Any, native: Any, backend: str, device: str) -> list[dict[st
     def compare(
         result: Any, reference: Any, actual_gradients: list[Any], expected_gradients: list[Any]
     ) -> dict[str, Any]:
-        locations = [require_device(result)]
+        locations = [require_device(result, result=True)]
         np.testing.assert_allclose(array(result), array(reference), rtol=2e-5, atol=2e-6)
         norm = 0.0
         for actual, expected in zip(actual_gradients, expected_gradients, strict=True):
             if actual is None or expected is None:
                 raise AssertionError("A gradient is disconnected.")
-            locations.append(require_device(actual))
+            locations.append(require_device(actual, result=True))
             values = array(actual)
             if not np.isfinite(values).all():
                 raise AssertionError("A gradient contains non-finite values.")
@@ -91,10 +122,14 @@ def run_checks(ltn: Any, native: Any, backend: str, device: str) -> list[dict[st
                     super().__init__()
                     self.weight = native.nn.Parameter(tensor(weights))
                     self.bias = native.nn.Parameter(tensor(bias))
+                    require_device(self.weight)
+                    require_device(self.bias)
 
                 def forward(self, inputs: Any) -> Any:
                     values = concatenate(inputs, 1) if isinstance(inputs, (list, tuple)) else inputs
-                    output = values @ self.weight + self.bias
+                    output = values @ self.weight
+                    observe_matmul(output)
+                    output = output + self.bias
                     return output if logits else native.sigmoid(output)
 
             return Model()
@@ -113,16 +148,22 @@ def run_checks(ltn: Any, native: Any, backend: str, device: str) -> list[dict[st
                         shape=bias.shape,
                         initializer=native.keras.initializers.Constant(bias),
                     )
+                require_device(self.weight)
+                require_device(self.bias)
 
             def call(self, inputs: Any, training: bool = False) -> Any:
                 values = concatenate(inputs, 1) if isinstance(inputs, (list, tuple)) else inputs
-                output = values @ self.weight + self.bias
+                output = values @ self.weight
+                if native.executing_eagerly():
+                    observe_matmul(output)
+                output = output + self.bias
                 return output if logits else native.sigmoid(output)
 
         return Model()
 
     def cartesian_diagonal(details: dict[str, Any]) -> None:
         left, right = tensor([[0.2], [0.7]]), tensor([[0.1], [0.4]])
+        details["source_devices"] = [require_device(left), require_device(right)]
         relation_model = model([[0.7], [-0.7]], [0.1])
         predicate = ltn.Predicate(relation_model)
         parameters = [relation_model.weight, relation_model.bias]
@@ -158,6 +199,10 @@ def run_checks(ltn: Any, native: Any, backend: str, device: str) -> list[dict[st
         entry = ltn.Variable("entry", tensor([[0.0], [1.0], [2.0]]))
         empty = ltn.Variable("empty", tensor(np.empty((0, 1), dtype=np.float32)))
         mask = ltn.core.Formula(tensor([[1, 0, 1], [0, 0, 0]]), ["row", "entry"])
+        details["source_devices"] = [
+            require_device(value)
+            for value in (values, scale, entry.tensor, empty.tensor, mask.tensor)
+        ]
         quantifier = ltn.Wrapper_Quantifier(
             ltn.fuzzy_ops.Aggreg_pMeanError(p=2, stable=False), "forall"
         )
@@ -181,6 +226,7 @@ def run_checks(ltn: Any, native: Any, backend: str, device: str) -> list[dict[st
         network = model([[0.3, -0.2, 0.1], [-0.4, 0.5, 0.2]], [0.1, 0.0, -0.1], logits=True)
         predicate = ltn.Predicate.FromLogits(network, activation_function="softmax")
         x, classes = ltn.Variable("x", inputs), ltn.Variable("class", tensor([0.0, 2.0]))
+        details["source_devices"] = [require_device(inputs), require_device(classes.tensor)]
 
         def actual() -> Any:
             result = predicate([x, classes])
@@ -224,9 +270,9 @@ def run_checks(ltn: Any, native: Any, backend: str, device: str) -> list[dict[st
             )
             details["literal_device"] = placement(grounding.evaluate(literal).tensor)
             prediction = grounding.evaluate("p(a)").tensor
-            details["explicit_predicate_device"] = require_device(prediction)
+            details["explicit_predicate_device"] = require_device(prediction, result=True)
             result = grounding.sat()
-            details["result_device"] = require_device(result)
+            details["result_device"] = require_device(result, result=True)
             # One stable universal aggregation, followed by stable satisfaction aggregation.
             probability = 1 / (1 + np.exp(-0.31))
             values = np.array([float(truth), (1 - 1e-4) * probability])
@@ -243,10 +289,18 @@ def run_checks(ltn: Any, native: Any, backend: str, device: str) -> list[dict[st
     ]
     results = []
     for name, check in cases:
-        details = {"requested_device": device}
+        model_matmuls = []
+        uses_model = name != "masked_quantification_empty_gradient"
+        details = {
+            "requested_device": device,
+            "allow_host_results": allow_host,
+            "model_matmuls": model_matmuls if uses_model else None,
+        }
         record = {"name": name, "status": "ok", "error": None, "details": details}
         try:
             check(details)
+            if uses_model and not model_matmuls:
+                raise AssertionError("No eager model MatMul execution was observed.")
         except Exception as error:
             record.update(status="error", error=f"{type(error).__name__}: {error}")
         results.append(record)

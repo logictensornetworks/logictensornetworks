@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.util
 import json
 import os
@@ -11,8 +12,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import numpy as np
+
+from benchmarks import accelerator_worker
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKER = ROOT / "benchmarks" / "accelerator_worker.py"
@@ -22,7 +27,14 @@ class AcceleratorWorkerTests(unittest.TestCase):
     """Exercise real native training and preserve evidence when a worker fails."""
 
     def run_worker(
-        self, directory: str, backend: str, case: dict, *, device: str = "cpu", steps: int = 1
+        self,
+        directory: str,
+        backend: str,
+        case: dict,
+        *,
+        device: str = "cpu",
+        steps: int = 1,
+        tf_placement: str | None = None,
     ) -> tuple[subprocess.CompletedProcess, Path]:
         """Run the CLI in a fresh interpreter, with bounded CPU resources."""
         output = Path(directory) / "result.json"
@@ -40,6 +52,7 @@ class AcceleratorWorkerTests(unittest.TestCase):
                 str(output),
                 "--steps",
                 str(steps),
+                *(["--tf-placement", tf_placement] if tf_placement is not None else []),
             ],
             cwd=ROOT,
             env={
@@ -65,7 +78,11 @@ class AcceleratorWorkerTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             record = json.loads(output.read_text())
         self.assertEqual(record["status"], "ok")
+        self.assertEqual(record["tf_placement"], "strict")
+        self.assertEqual(record["execution_target"], "torch-cpu")
         self.assertTrue(all(record["checks"].values()))
+        # Only the initial two-layer forward is observed, never subsequent training.
+        self.assertEqual(record["placement"]["model_matmuls"], ["cpu", "cpu"])
         self.assertTrue(all(device == "cpu" for device in record["placement"]["parameters"]))
         self.assertEqual(record["placement"]["initial_output"], "cpu")
         self.assertTrue(all(device == "cpu" for device in record["placement"]["initial_gradients"]))
@@ -91,11 +108,20 @@ class AcceleratorWorkerTests(unittest.TestCase):
     def test_tensorflow_cpu_typed_grounding_trains(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             result, output = self.run_worker(
-                directory, "tensorflow", {"kind": "typed", "n": 3, "labels": 2}, steps=2
+                directory,
+                "tensorflow",
+                {"kind": "typed", "n": 3, "labels": 2},
+                steps=2,
+                tf_placement="mixed",
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             record = json.loads(output.read_text())
         self.assertEqual(record["status"], "ok")
+        self.assertEqual(record["tf_placement"], "mixed")
+        self.assertEqual(record["tensorflow_placement_policy"], "strict")
+        self.assertEqual(record["execution_target"], "tensorflow-cpu")
+        self.assertFalse(record["device_info"]["soft_device_placement"])
+        self.assertEqual(len(record["placement"]["model_matmuls"]), 1)
         self.assertTrue(all(record["checks"].values()))
         self.assertTrue(all("CPU:0" in value for value in record["placement"]["parameters"]))
         self.assertIn("CPU:0", record["placement"]["final_output"])
@@ -133,6 +159,67 @@ class AcceleratorWorkerTests(unittest.TestCase):
         self.assertEqual(record["status"], "error")
         self.assertIn("finite and positive", record["error"])
         self.assertIsNone(record["case"]["lr"])
+
+    def test_mixed_allows_host_results_but_requires_every_model_matmul_on_gpu(self) -> None:
+        gpu, cpu = "/device:GPU:0", "/device:CPU:0"
+        observed = {
+            "parameters": [gpu],
+            "initial_output": cpu,
+            "initial_gradients": [cpu],
+            "model_matmuls": [gpu],
+        }
+        strict = accelerator_worker._placement_checks(observed, "tensorflow", "/GPU:0")
+        self.assertFalse(strict["output_placement"])
+        self.assertFalse(strict["gradient_placement"])
+        mixed = accelerator_worker._placement_checks(observed, "tensorflow", "/GPU:0", "mixed")
+        self.assertTrue(all(mixed.values()))
+        for values in ([], [cpu], [gpu, cpu]):
+            with self.subTest(matmuls=values):
+                checks = accelerator_worker._placement_checks(
+                    {**observed, "model_matmuls": values}, "tensorflow", "/GPU:0", "mixed"
+                )
+                self.assertFalse(checks["model_matmul_placement"])
+        checks = accelerator_worker._placement_checks(
+            {**observed, "parameters": [cpu]}, "tensorflow", "/GPU:0", "mixed"
+        )
+        self.assertFalse(checks["parameter_placement"])
+        checks = accelerator_worker._placement_checks(
+            {
+                "parameters": ["mps:0"],
+                "initial_output": "cpu",
+                "initial_gradients": ["cpu"],
+                "model_matmuls": ["mps:0"],
+            },
+            "torch",
+            "mps",
+            "mixed",
+        )
+        self.assertFalse(checks["output_placement"])
+        self.assertFalse(checks["gradient_placement"])
+
+    def test_soft_placement_is_opt_in_and_cannot_hide_a_missing_gpu(self) -> None:
+        native = SimpleNamespace(
+            config=Mock(),
+            keras=SimpleNamespace(mixed_precision=Mock(), utils=Mock()),
+        )
+        physical = SimpleNamespace(name="/physical_device:GPU:0")
+        native.config.list_physical_devices.return_value = [physical]
+        with (
+            patch.dict(os.environ),
+            patch.dict(sys.modules, {"tensorflow": native}),
+            patch.object(platform, "system", return_value="Darwin"),
+            patch.object(importlib.metadata, "version", return_value="test"),
+        ):
+            accelerator_worker._configure("tensorflow", "gpu")
+            native.config.set_soft_device_placement.assert_called_with(False)
+            accelerator_worker._configure("tensorflow", "gpu", "mixed")
+            native.config.set_soft_device_placement.assert_called_with(True)
+            accelerator_worker._configure("tensorflow", "cpu", "mixed")
+            native.config.set_soft_device_placement.assert_called_with(False)
+            native.config.set_visible_devices.assert_called_with([], "GPU")
+            native.config.list_physical_devices.return_value = []
+            with self.assertRaisesRegex(RuntimeError, "No available TensorFlow Apple GPU"):
+                accelerator_worker._configure("tensorflow", "gpu", "mixed")
 
 
 if __name__ == "__main__":

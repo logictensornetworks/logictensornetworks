@@ -5,8 +5,30 @@ files. This compares two LTN backends, TensorFlow and PyTorch, on two devices ea
 CPU and Apple GPU. PyTorch calls its Apple GPU device `mps`; it is not a third LTN
 backend. Each worker runs in a fresh process, with both frameworks executing eagerly.
 
-Development verification is CPU-only; Apple GPU results are pending. These commands
-are intended to collect the first results on your Mac, including useful failures.
+The first M5 Max smoke run, from revision `3762b`, completed all 16 workers:
+11 passed and five failed. TensorFlow detected the Metal GPU, but strict placement
+encountered missing GPU kernels for `Elu`, `Any`, `Fill` and `FloorMod`. This does
+not mean TensorFlow cannot use the GPU: some operations need CPU placement. All
+three PyTorch GPU training cases passed; maximum CPU/MPS differences were
+`2.98e-8` for initial gradients and `1.49e-8` for final parameters. Two Torch parser
+literal checks exposed a separate scalar-placement bug tracked in
+[#79](https://github.com/logictensornetworks/logictensornetworks/issues/79).
+
+The recommended retry uses explicit TensorFlow **mixed CPU/GPU placement** and
+checks the scalar-placement fix. Its success still requires another Mac run;
+local CPU and simulated-device tests do not establish GPU success.
+
+## Retry an existing checkout
+
+In Terminal, change into your existing `ltn-mac-gpu-validation` directory, then run:
+
+```bash
+git pull --ff-only
+```
+
+Keep the existing `.venv-mac-gpu`: the dependency pins have not changed, so no
+reinstallation or new clone is needed. Continue at **step 3** below, which uses
+fresh `-2` output names. Steps 1 and 2 are for a new setup only.
 
 ## 1. Prepare the Mac
 
@@ -77,13 +99,17 @@ From the checkout directory:
 
 ```bash
 .venv-mac-gpu/bin/python benchmarks/accelerators.py \
-  --profile smoke --output "$HOME/Desktop/ltn-mac-smoke"
+  --profile smoke --tf-placement mixed --output "$HOME/Desktop/ltn-mac-smoke-2"
 ```
 
 This runs **16 workers**: behavior checks and three small training workloads on
 each backend/device combination. Training workloads take three updates. GPU
-availability, device placement, values, gradients and parameter updates are checked;
-CPU fallback is disabled for GPU runs.
+availability, device placement, values, gradients and parameter updates are checked.
+PyTorch MPS fallback remains disabled. For TensorFlow GPU workers,
+`--tf-placement mixed` enables soft placement: unsupported operations may run on
+CPU, while model parameters and actual model matrix multiplications must remain on
+GPU. Output and gradient locations are recorded, including CPU locations. These
+runs are labeled `tensorflow-metal-mixed`; they are not pure GPU execution.
 
 The final output prints `Result: ok` or `Result: needs_review` and the ZIP path.
 Worker errors, unavailable GPUs, timeouts and numerical mismatches still produce
@@ -91,13 +117,13 @@ an archive. A successful run exits with code zero only when every requested work
 and comparison passes.
 
 **If the result is `needs_review`, stop here and attach
-`Desktop/ltn-mac-smoke.zip`.** Its logs are useful even if a framework cannot import.
+`Desktop/ltn-mac-smoke-2.zip`.** Its logs are useful even if a framework cannot import.
 
 ## 4. Run the standard benchmark after smoke passes
 
 ```bash
 .venv-mac-gpu/bin/python benchmarks/accelerators.py \
-  --profile standard --output "$HOME/Desktop/ltn-mac-standard"
+  --profile standard --tf-placement mixed --output "$HOME/Desktop/ltn-mac-standard-2"
 ```
 
 This runs **72 workers**: nine workloads, four backend/device combinations and two
@@ -107,11 +133,11 @@ transitivity. Progress is printed as each worker finishes; workers run serially.
 
 Attach these two files in the conversation, including the standard ZIP if it fails:
 
-- `Desktop/ltn-mac-smoke.zip`
-- `Desktop/ltn-mac-standard.zip`
+- `Desktop/ltn-mac-smoke-2.zip`
+- `Desktop/ltn-mac-standard-2.zip`
 
 The runner creates both archives automatically. It refuses to overwrite an existing
-directory or ZIP; use a new output name such as `ltn-mac-smoke-2` for a repeat run.
+directory or ZIP; use a new output name such as `ltn-mac-smoke-3` for another run.
 
 ## What the results establish
 
@@ -127,6 +153,12 @@ are not directly comparable to the earlier compiled TensorFlow results. Correctn
 checks precede timing; the first measured training call is not cold startup. A
 numerical mismatch remains visible even if its timing is fast. Double-precision
 reference work would run separately on CPU: MPS does not support float64.
+
+`--tf-placement strict` remains the CLI default when the option is omitted. It
+disables TensorFlow soft placement and is useful for probing GPU kernel coverage;
+the recommended commands explicitly select `mixed` to measure practical execution.
+Compare mixed TensorFlow timings as CPU/GPU timings, not as evidence that every
+TensorFlow operation ran on Metal.
 
 For a targeted follow-up, the runner also accepts space-separated selections such
 as `--backends torch --devices cpu --repeats 1`. The default commands above retain

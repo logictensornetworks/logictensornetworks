@@ -42,11 +42,46 @@ class TestAcceleratorChecks(unittest.TestCase):
                     assert all(check["status"] == "ok" for check in checks), checks
                     assert len(set(check["name"] for check in checks)) == len(checks)
                     assert all(check["details"]["requested_device"] == device for check in checks)
+                    for check in checks:
+                        details = check["details"]
+                        assert details["allow_host_results"] is False, details
+                        if check["name"] == "masked_quantification_empty_gradient":
+                            assert details["model_matmuls"] is None, details
+                            assert details["source_devices"], details
+                        else:
+                            assert details["model_matmuls"], details
+                    from benchmarks.performance_native import build as build_native
+                    from benchmarks.performance_kb import build as build_kb
+                    for build, case in (
+                        (build_native, {{"kind":"neural","n":4,"d":2,"width":3,"hidden":1}}),
+                        (build_kb, {{"kind":"kb_facts","n":2,"rules":2}}),
+                    ):
+                        with native.device(device):
+                            workload = build(ltn,native,{backend!r},case)
+                            observed = []
+                            workload["set_matmul_observer"](observed.append)
+                            first = workload["evaluate"]()
+                            assert len(observed) == 2, observed
+                            workload["set_matmul_observer"](None)
+                            second = workload["evaluate"]()
+                            assert len(observed) == 2, "Observer remained active after disablement"
+                            if {backend!r} == "torch":
+                                native.testing.assert_close(first,second)
+                            else:
+                                native.debugging.assert_equal(first,second)
                     json.dumps(checks,allow_nan=False)
                 """,
                 )
         if not checked:
             self.skipTest("Install a native backend and ltn[parser] for these checks")
+
+    def test_host_results_are_allowed_only_for_explicit_tensorflow_gpu_mixed_mode(self) -> None:
+        from benchmarks.accelerator_checks import _result_device_matches
+
+        self.assertFalse(_result_device_matches("/device:CPU:0", "tensorflow", "/GPU:0"))
+        self.assertTrue(_result_device_matches("/device:CPU:0", "tensorflow", "/GPU:0", "mixed"))
+        self.assertFalse(_result_device_matches("cpu", "torch", "mps", "mixed"))
+        self.assertFalse(_result_device_matches("/device:GPU:0", "tensorflow", "/CPU:0", "mixed"))
 
     @unittest.skipUnless(
         importlib.util.find_spec("torch") and importlib.util.find_spec("lark"),

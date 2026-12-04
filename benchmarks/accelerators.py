@@ -24,7 +24,11 @@ from typing import Any
 
 
 def matrix(
-    profile: str, backends: tuple[str, ...], devices: tuple[str, ...], repeats: int
+    profile: str,
+    backends: tuple[str, ...],
+    devices: tuple[str, ...],
+    repeats: int,
+    tf_placement: str = "strict",
 ) -> list[dict[str, Any]]:
     """Return matched cases, with bounded smoke checks before larger workloads."""
     if profile == "smoke":
@@ -51,7 +55,14 @@ def matrix(
     else:
         raise ValueError(f"Unknown profile: {profile}")
     jobs = [
-        {"backend": backend, "device": device, "case": case, "steps": steps, "repeat": repeat}
+        {
+            "backend": backend,
+            "device": device,
+            "case": case,
+            "steps": steps,
+            "repeat": repeat,
+            "tf_placement": tf_placement,
+        }
         for repeat in range(repeats)
         for case in cases
         for backend in backends
@@ -59,6 +70,16 @@ def matrix(
     ]
     random.Random(20261204).shuffle(jobs)
     return jobs
+
+
+def target_label(job: dict[str, Any]) -> str:
+    """Distinguish requested mixed TensorFlow execution from strict GPU execution."""
+    backend, device = job["backend"], job["device"]
+    if device == "cpu":
+        return backend + "-cpu"
+    if backend == "torch":
+        return "torch-mps"
+    return "tensorflow-metal-" + job.get("tf_placement", "strict")
 
 
 def prepare_output(output: Path) -> None:
@@ -133,8 +154,13 @@ def _numbers(value: Any) -> tuple[Any, list[float]]:
 
 def compare_pair(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
     """Compare complete matched checkpoints without hiding missing or failed workers."""
+    targets = {
+        side + "_execution_target": record.get("execution_target")
+        or (target_label(record["job"]) if "job" in record else "unspecified")
+        for side, record in (("left", left), ("right", right))
+    }
     if left.get("status") != "ok" or right.get("status") != "ok":
-        return {"status": "unavailable", "reason": "At least one worker did not succeed"}
+        return {"status": "unavailable", "reason": "At least one worker did not succeed", **targets}
     fields = {}
     for field in (
         "initial_parameters",
@@ -159,6 +185,7 @@ def compare_pair(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
         except (KeyError, TypeError, ValueError) as error:
             fields[field] = {"passed": False, "error": str(error)}
     return {
+        **targets,
         "status": "ok" if all(row["passed"] for row in fields.values()) else "mismatch",
         "rtol": 3e-4,
         "atol": 3e-6,
@@ -202,6 +229,7 @@ def _metadata(root: Path, args: argparse.Namespace, jobs: list[dict]) -> dict:
         if sys.platform == "darwin"
         else None,
         "profile": args.profile,
+        "tf_placement": args.tf_placement,
         "timeout_per_worker_s": args.timeout,
         "jobs": jobs,
         "execution": "eager; both frameworks run serially in fresh processes",
@@ -217,11 +245,11 @@ def _comparisons(records: list[dict]) -> list[dict]:
     }
     pairs = []
     for case, repeat in sorted({key[:2] for key in indexed}):
-        for name, a, b in (
-            ("torch CPU vs GPU", ("torch", "cpu"), ("torch", "gpu")),
-            ("TensorFlow CPU vs GPU", ("tensorflow", "cpu"), ("tensorflow", "gpu")),
-            ("TensorFlow vs Torch CPU", ("tensorflow", "cpu"), ("torch", "cpu")),
-            ("TensorFlow vs Torch GPU", ("tensorflow", "gpu"), ("torch", "gpu")),
+        for a, b in (
+            (("torch", "cpu"), ("torch", "gpu")),
+            (("tensorflow", "cpu"), ("tensorflow", "gpu")),
+            (("tensorflow", "cpu"), ("torch", "cpu")),
+            (("tensorflow", "gpu"), ("torch", "gpu")),
         ):
             left, right = indexed.get((case, repeat, *a)), indexed.get((case, repeat, *b))
             if left is not None and right is not None:
@@ -229,7 +257,9 @@ def _comparisons(records: list[dict]) -> list[dict]:
                     {
                         "case": case,
                         "repeat": repeat,
-                        "comparison": name,
+                        "comparison": target_label(left["job"])
+                        + " vs "
+                        + target_label(right["job"]),
                         **compare_pair(left, right),
                     }
                 )
@@ -245,6 +275,12 @@ def main() -> int:
         "--backends", nargs="+", choices=("torch", "tensorflow"), default=["torch", "tensorflow"]
     )
     parser.add_argument("--devices", nargs="+", choices=("cpu", "gpu"), default=["cpu", "gpu"])
+    parser.add_argument(
+        "--tf-placement",
+        choices=("strict", "mixed"),
+        default="strict",
+        help="Mixed explicitly permits TensorFlow CPU kernels while verifying GPU model matmuls",
+    )
     parser.add_argument("--repeats", type=int, default=None)
     parser.add_argument("--timeout", type=float, default=600)
     args = parser.parse_args()
@@ -256,7 +292,9 @@ def main() -> int:
     output = args.output.resolve()
     prepare_output(output)
     root = Path(__file__).resolve().parents[1]
-    jobs = matrix(args.profile, tuple(args.backends), tuple(args.devices), repeats)
+    jobs = matrix(
+        args.profile, tuple(args.backends), tuple(args.devices), repeats, args.tf_placement
+    )
     metadata = _metadata(root, args, jobs)
     (output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     worker = root / "benchmarks" / "accelerator_worker.py"
@@ -279,6 +317,8 @@ def main() -> int:
                 str(job["steps"]),
                 "--output",
                 str(destination),
+                "--tf-placement",
+                job["tf_placement"],
             ]
             environment = {
                 **os.environ,
@@ -304,6 +344,7 @@ def main() -> int:
                 interrupted = True
                 record = {"status": "interrupted", "error": "Interrupted by user"}
             record.update(job=job, process_elapsed_s=time.perf_counter() - started)
+            record.setdefault("execution_target", target_label(job))
             records.append(record)
             with (output / "results.jsonl").open("a") as stream:
                 stream.write(json.dumps(record, allow_nan=False) + "\n")

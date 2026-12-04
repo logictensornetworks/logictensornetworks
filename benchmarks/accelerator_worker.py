@@ -28,8 +28,8 @@ def _stage(record: dict, name: str) -> None:
     print(json.dumps({"stage": name}), flush=True)
 
 
-def _configure(backend: str, requested: str) -> tuple[Any, str, dict]:
-    """Configure the framework before creating tensors; never substitute CPU for GPU."""
+def _configure(backend: str, requested: str, tf_placement: str = "strict") -> tuple[Any, str, dict]:
+    """Configure before creating tensors; a GPU request always requires an available GPU."""
     os.environ["LTN_BACKEND"] = backend
     os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "0"
     os.environ["PYTORCH_MPS_FAST_MATH"] = "0"
@@ -58,12 +58,13 @@ def _configure(backend: str, requested: str) -> tuple[Any, str, dict]:
     else:
         import tensorflow as native
 
-        native.config.set_soft_device_placement(False)
+        mixed = requested == "gpu" and tf_placement == "mixed"
+        native.config.set_soft_device_placement(mixed)
         physical = native.config.list_physical_devices("GPU")
         if requested == "cpu":
             native.config.set_visible_devices([], "GPU")
         elif not physical:
-            raise RuntimeError("No available TensorFlow Apple GPU; CPU fallback is disabled.")
+            raise RuntimeError("No available TensorFlow Apple GPU; GPU execution is required.")
         else:
             native.config.set_visible_devices([physical[0]], "GPU")
         native.keras.mixed_precision.set_global_policy("float32")
@@ -71,7 +72,7 @@ def _configure(backend: str, requested: str) -> tuple[Any, str, dict]:
         device = "/GPU:0" if requested == "gpu" else "/CPU:0"
         info = {
             "physical_gpus": [value.name for value in physical],
-            "soft_device_placement": False,
+            "soft_device_placement": mixed,
         }
         try:
             info["tensorflow_metal_version"] = importlib.metadata.version("tensorflow-metal")
@@ -87,6 +88,27 @@ def _device(value: Any, backend: str) -> str:
     if not hasattr(value, "device"):
         value = value.value
     return str(value.device)
+
+
+def _placement_checks(
+    observed: dict, backend: str, device: str, tf_placement: str = "strict"
+) -> dict[str, bool]:
+    from benchmarks.accelerator_checks import _device_matches, _result_device_matches
+
+    return {
+        "parameter_placement": bool(observed["parameters"])
+        and all(_device_matches(value, backend, device) for value in observed["parameters"]),
+        "model_matmul_placement": bool(observed["model_matmuls"])
+        and all(_device_matches(value, backend, device) for value in observed["model_matmuls"]),
+        "output_placement": _result_device_matches(
+            observed["initial_output"], backend, device, tf_placement
+        ),
+        "gradient_placement": bool(observed["initial_gradients"])
+        and all(
+            _result_device_matches(value, backend, device, tf_placement)
+            for value in observed["initial_gradients"]
+        ),
+    }
 
 
 def _memory(native: Any, backend: str, device: str) -> dict:
@@ -113,6 +135,8 @@ def _training(
 ) -> None:
     _stage(record, "build")
     import numpy as np
+
+    from benchmarks.accelerator_checks import _result_device_matches
 
     if case["kind"] in ("neural", "relations"):
         from performance_native import build
@@ -142,24 +166,24 @@ def _training(
         return sat, params, list(native.autograd.grad(1.0 - sat, params))
 
     _stage(record, "initial_gradients")
-    initial_sat, params, gradients = derivatives()
+    placement = {"model_matmuls": [], "observation_scope": "initial_eager_forward_only"}
+    record["placement"] = placement
+    workload["set_matmul_observer"](
+        lambda value: placement["model_matmuls"].append(_device(value, backend))
+    )
+    try:
+        initial_sat, params, gradients = derivatives()
+    finally:
+        # Neither warmup nor timed execution performs observation or retains model tensors.
+        workload["set_matmul_observer"](None)
     if not params or any(gradient is None for gradient in gradients):
         raise AssertionError("Workload parameters must have connected gradients.")
-    placement = {
-        "parameters": [_device(value, backend) for value in params],
-        "initial_output": _device(initial_sat, backend),
-        "initial_gradients": [_device(value, backend) for value in gradients],
-    }
-    record["placement"] = placement
-
-    def on_device(value: str) -> bool:
-        return value.split(":")[0] == device if backend == "torch" else device[1:] in value
-
-    checks = {
-        "parameter_placement": all(on_device(value) for value in placement["parameters"]),
-        "output_placement": on_device(placement["initial_output"]),
-        "gradient_placement": all(on_device(value) for value in placement["initial_gradients"]),
-    }
+    placement.update(
+        parameters=[_device(value, backend) for value in params],
+        initial_output=_device(initial_sat, backend),
+        initial_gradients=[_device(value, backend) for value in gradients],
+    )
+    checks = _placement_checks(placement, backend, device, record["tf_placement"])
     record["checks"] = checks
     if not all(checks.values()):
         raise AssertionError(f"Requested {device}, observed placement {placement}")
@@ -278,7 +302,9 @@ def _training(
         memory=_memory(native, backend, device),
     )
     checks.update(
-        final_output_placement=on_device(placement["final_output"]),
+        final_output_placement=_result_device_matches(
+            placement["final_output"], backend, device, record["tf_placement"]
+        ),
         finite_final_parameters=all(np.isfinite(value).all() for value in final),
         finite_training_satisfaction=all(
             math.isfinite(value) and 0 <= value <= 1
@@ -298,9 +324,26 @@ def run(args: argparse.Namespace, record: dict) -> None:
     if args.steps < 1:
         raise ValueError("--steps must be positive.")
     case = json.loads(args.case)
-    record.update(case=case, steps=args.steps, execution="eager")
+    mixed = args.backend == "tensorflow" and args.device == "gpu" and args.tf_placement == "mixed"
+    if args.backend == "torch":
+        target = "torch-mps" if args.device == "gpu" else "torch-cpu"
+    else:
+        target = (
+            "tensorflow-metal-" + args.tf_placement if args.device == "gpu" else "tensorflow-cpu"
+        )
+    record.update(
+        case=case,
+        steps=args.steps,
+        execution="eager",
+        tf_placement=args.tf_placement,
+        tensorflow_placement_policy=("mixed" if mixed else "strict")
+        if args.backend == "tensorflow"
+        else None,
+        execution_target=target,
+        allow_host_results=mixed,
+    )
     _stage(record, "configure")
-    native, device, info = _configure(args.backend, args.device)
+    native, device, info = _configure(args.backend, args.device, args.tf_placement)
     _stage(record, "import_ltn")
     sys.path.insert(0, str(ROOT))
     import numpy as np
@@ -326,7 +369,7 @@ def run(args: argparse.Namespace, record: dict) -> None:
             _stage(record, "behavior_checks")
             from accelerator_checks import run_checks
 
-            record["checks"] = run_checks(ltn, native, args.backend, device)
+            record["checks"] = run_checks(ltn, native, args.backend, device, args.tf_placement)
             if any(value["status"] != "ok" for value in record["checks"]):
                 raise AssertionError("One or more accelerator behavior checks failed.")
         else:
@@ -352,6 +395,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=("torch", "tensorflow"), required=True)
     parser.add_argument("--device", choices=("cpu", "gpu"), required=True)
+    parser.add_argument("--tf-placement", choices=("strict", "mixed"), default="strict")
     parser.add_argument(
         "--case", required=True, help="JSON workload, using the existing CPU builders"
     )

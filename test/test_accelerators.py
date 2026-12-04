@@ -9,14 +9,17 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from benchmarks.accelerators import (
     compare_pair,
+    main,
     make_archive,
     matrix,
     prepare_output,
     read_worker_result,
     run_process,
+    target_label,
 )
 
 
@@ -35,6 +38,59 @@ def record() -> dict:
 
 
 class TestAcceleratorResults(unittest.TestCase):
+    def test_mixed_placement_has_explicit_labels_and_strict_remains_default(self) -> None:
+        default = matrix("smoke", ("tensorflow", "torch"), ("cpu", "gpu"), 1)
+        self.assertTrue(all(job["tf_placement"] == "strict" for job in default))
+        mixed = matrix("smoke", ("tensorflow", "torch"), ("cpu", "gpu"), 1, "mixed")
+        self.assertEqual(
+            {target_label(job) for job in mixed},
+            {"tensorflow-metal-mixed", "tensorflow-cpu", "torch-mps", "torch-cpu"},
+        )
+        left, right = record(), record()
+        left["execution_target"], right["execution_target"] = (
+            "tensorflow-cpu",
+            "tensorflow-metal-mixed",
+        )
+        result = compare_pair(left, right)
+        self.assertEqual(result["right_execution_target"], "tensorflow-metal-mixed")
+        self.assertEqual(result["status"], "ok")
+
+    def test_cli_records_and_passes_mixed_policy_without_hiding_missing_gpu(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "run"
+
+            def unavailable(command, root, environment, log, timeout):
+                self.assertEqual(command[command.index("--tf-placement") + 1], "mixed")
+                destination = Path(command[command.index("--output") + 1])
+                destination.write_text(json.dumps({"status": "error", "error": "GPU unavailable"}))
+                return 1
+
+            arguments = [
+                "accelerators.py",
+                "--output",
+                str(output),
+                "--tf-placement",
+                "mixed",
+                "--backends",
+                "tensorflow",
+                "--devices",
+                "gpu",
+            ]
+            with (
+                patch.object(sys, "argv", arguments),
+                patch("benchmarks.accelerators.run_process", unavailable),
+            ):
+                self.assertEqual(main(), 1)
+            metadata = json.loads((output / "metadata.json").read_text())
+            self.assertEqual(metadata["tf_placement"], "mixed")
+            results = [
+                json.loads(line) for line in (output / "results.jsonl").read_text().splitlines()
+            ]
+            self.assertTrue(
+                all(row["execution_target"] == "tensorflow-metal-mixed" for row in results)
+            )
+            self.assertTrue(all(row["status"] == "error" for row in results))
+
     def test_aborted_worker_keeps_exit_code_when_reserved_json_is_empty(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "result.json"
