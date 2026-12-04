@@ -1,0 +1,6 @@
+# Diagnostic environment: CPython 3.12, Linux x86_64, NVIDIA CUDA.
+# Keep TensorFlow and Torch in separate virtual environments.
+tensorflow[and-cuda]==2.18.1
+keras==3.8.0
+numpy==2.0.2
+lark==1.3.1

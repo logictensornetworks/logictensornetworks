@@ -1,0 +1,6 @@
+# Diagnostic environment: CPython 3.12, Linux x86_64, NVIDIA CUDA.
+# This official wheel pins Torch 2.14.1 with CUDA 12.6 explicitly; dependencies
+# resolve from PyPI. Keep it separate from TensorFlow's CUDA dependencies.
+torch @ https://download.pytorch.org/whl/cu126/torch-2.14.1%2Bcu126-cp312-cp312-manylinux_2_28_x86_64.whl
+numpy==2.0.2
+lark==1.3.1

@@ -1,4 +1,4 @@
-"""Validate one matched workload on CPU or an Apple GPU in an isolated process.
+"""Validate one matched workload on CPU, Apple GPU or CUDA in an isolated process.
 
 Both backends run eagerly with float32 and constant-rate, momentum-free SGD.
 Correctness probes precede timing, so the first training call is not a cold import
@@ -28,7 +28,59 @@ def _stage(record: dict, name: str) -> None:
     print(json.dumps({"stage": name}), flush=True)
 
 
-def _configure(backend: str, requested: str, tf_placement: str = "strict") -> tuple[Any, str, dict]:
+def _cuda_precision(native: Any, backend: str, requested: str) -> dict:
+    precision = {
+        "requested_tf32": requested,
+        "applicable": True,
+        "scope": "configured native settings; not a profile of executed kernel algorithms",
+        "nvidia_tf32_override": os.environ.get("NVIDIA_TF32_OVERRIDE"),
+    }
+    if backend == "tensorflow":
+        if requested == "disabled":
+            native.config.experimental.enable_tensor_float_32_execution(False)
+        precision.update(
+            api="tensorflow_tf32",
+            tf32_execution_enabled=native.config.experimental.tensor_float_32_execution_enabled(),
+        )
+        return precision
+    precision["torch_allow_tf32_cublas_override"] = os.environ.get(
+        "TORCH_ALLOW_TF32_CUBLAS_OVERRIDE"
+    )
+    matmul, cudnn = native.backends.cuda.matmul, native.backends.cudnn
+    # New Torch versions prohibit mixing this API with legacy allow_tf32 controls.
+    if hasattr(matmul, "fp32_precision") and hasattr(cudnn, "fp32_precision"):
+        # Per-operation "none" values inherit this setting in the default lane.
+        precision["global_fp32_precision"] = getattr(native.backends, "fp32_precision", None)
+        settings = {"matmul": matmul, "cudnn": cudnn}
+        for name in ("conv", "rnn"):
+            operation = getattr(cudnn, name, None)
+            if operation is not None and hasattr(operation, "fp32_precision"):
+                settings["cudnn_" + name] = operation
+        for name, setting in settings.items():
+            if requested == "disabled":
+                setting.fp32_precision = "ieee"
+            precision[name + "_fp32_precision"] = setting.fp32_precision
+        precision["api"] = "fp32_precision"
+    else:
+        if requested == "disabled":
+            matmul.allow_tf32 = False
+            cudnn.allow_tf32 = False
+        precision.update(
+            api="allow_tf32",
+            matmul_allow_tf32=matmul.allow_tf32,
+            cudnn_allow_tf32=cudnn.allow_tf32,
+        )
+    return precision
+
+
+def _configure(
+    backend: str,
+    requested: str,
+    tf_placement: str = "strict",
+    *,
+    accelerator: str = "apple",
+    tf32: str = "disabled",
+) -> tuple[Any, str, dict]:
     """Configure before creating tensors; a GPU request always requires an available GPU."""
     os.environ["LTN_BACKEND"] = backend
     os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "0"
@@ -37,7 +89,15 @@ def _configure(backend: str, requested: str, tf_placement: str = "strict") -> tu
         os.environ.setdefault(name, "4")
     os.environ.setdefault("TF_NUM_INTRAOP_THREADS", "4")
     os.environ.setdefault("TF_NUM_INTEROP_THREADS", "1")
-    if requested == "gpu" and platform.system() != "Darwin":
+    cuda_gpu = accelerator == "cuda" and requested == "gpu"
+    if accelerator == "cuda" and requested == "cpu":
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    if cuda_gpu and tf32 == "disabled":
+        # These overrides act below the normal framework precision controls.
+        os.environ["NVIDIA_TF32_OVERRIDE"] = "0"
+        if backend == "torch":
+            os.environ["TORCH_ALLOW_TF32_CUBLAS_OVERRIDE"] = "0"
+    if accelerator == "apple" and requested == "gpu" and platform.system() != "Darwin":
         raise RuntimeError("Apple GPU validation requires macOS; CPU fallback is disabled.")
     if backend == "torch":
         import torch as native
@@ -46,25 +106,47 @@ def _configure(backend: str, requested: str, tf_placement: str = "strict") -> tu
         native.set_num_interop_threads(1)
         native.set_default_dtype(native.float32)
         native.manual_seed(20261202)
-        if requested == "gpu" and not native.backends.mps.is_available():
-            raise RuntimeError("No available Apple MPS GPU; CPU fallback is disabled.")
-        device = "mps" if requested == "gpu" else "cpu"
-        info = {
-            "mps_built": native.backends.mps.is_built(),
-            "mps_available": native.backends.mps.is_available(),
-            "mps_fallback": False,
-            "mps_fast_math": False,
-        }
+        if accelerator == "cuda":
+            if cuda_gpu and native.version.cuda is None:
+                raise RuntimeError("PyTorch was not built with CUDA.")
+            if cuda_gpu and not native.cuda.is_available():
+                raise RuntimeError("No available CUDA GPU; CPU fallback is disabled.")
+            device = "cuda:0" if cuda_gpu else "cpu"
+            info = {
+                "cuda_version": native.version.cuda,
+                "cudnn_version": native.backends.cudnn.version(),
+                "cuda_hidden_for_cpu": requested == "cpu",
+            }
+            if cuda_gpu:
+                properties = native.cuda.get_device_properties(0)
+                info["device_details"] = {
+                    "name": properties.name,
+                    "compute_capability": [properties.major, properties.minor],
+                    "total_memory_bytes": properties.total_memory,
+                }
+        else:
+            if requested == "gpu" and not native.backends.mps.is_available():
+                raise RuntimeError("No available Apple MPS GPU; CPU fallback is disabled.")
+            device = "mps" if requested == "gpu" else "cpu"
+            info = {
+                "mps_built": native.backends.mps.is_built(),
+                "mps_available": native.backends.mps.is_available(),
+                "mps_fallback": False,
+                "mps_fast_math": False,
+            }
     else:
         import tensorflow as native
 
         mixed = requested == "gpu" and tf_placement == "mixed"
         native.config.set_soft_device_placement(mixed)
+        if cuda_gpu and not native.test.is_built_with_cuda():
+            raise RuntimeError("TensorFlow was not built with CUDA.")
         physical = native.config.list_physical_devices("GPU")
         if requested == "cpu":
             native.config.set_visible_devices([], "GPU")
         elif not physical:
-            raise RuntimeError("No available TensorFlow Apple GPU; GPU execution is required.")
+            label = "CUDA GPU" if accelerator == "cuda" else "TensorFlow Apple GPU"
+            raise RuntimeError(f"No available {label}; GPU execution is required.")
         else:
             native.config.set_visible_devices([physical[0]], "GPU")
         native.keras.mixed_precision.set_global_policy("float32")
@@ -74,10 +156,21 @@ def _configure(backend: str, requested: str, tf_placement: str = "strict") -> tu
             "physical_gpus": [value.name for value in physical],
             "soft_device_placement": mixed,
         }
-        try:
-            info["tensorflow_metal_version"] = importlib.metadata.version("tensorflow-metal")
-        except importlib.metadata.PackageNotFoundError:
-            info["tensorflow_metal_version"] = None
+        if accelerator == "cuda":
+            info["build_info"] = native.sysconfig.get_build_info()
+            info["cuda_hidden_for_cpu"] = requested == "cpu"
+            if cuda_gpu:
+                info["device_details"] = native.config.experimental.get_device_details(physical[0])
+        else:
+            try:
+                info["tensorflow_metal_version"] = importlib.metadata.version("tensorflow-metal")
+            except importlib.metadata.PackageNotFoundError:
+                info["tensorflow_metal_version"] = None
+    info["precision"] = (
+        _cuda_precision(native, backend, tf32)
+        if cuda_gpu
+        else {"requested_tf32": tf32, "applicable": False}
+    )
     return native, device, info
 
 
@@ -112,6 +205,13 @@ def _placement_checks(
 
 
 def _memory(native: Any, backend: str, device: str) -> dict:
+    if backend == "torch" and device.startswith("cuda:"):
+        return {
+            "current_allocated_bytes": native.cuda.memory_allocated(device),
+            "peak_allocated_bytes": native.cuda.max_memory_allocated(device),
+            "current_reserved_bytes": native.cuda.memory_reserved(device),
+            "peak_reserved_bytes": native.cuda.max_memory_reserved(device),
+        }
     if device == "mps":
         names = ("current_allocated_memory", "driver_allocated_memory", "recommended_max_memory")
         try:
@@ -128,6 +228,35 @@ def _memory(native: Any, backend: str, device: str) -> dict:
         except (ValueError, RuntimeError) as error:
             return {"unavailable": str(error)}
     return {}
+
+
+def _reset_peak_memory(native: Any, backend: str, device: str, accelerator: str) -> dict:
+    if accelerator != "cuda" or device.lower() in ("cpu", "/cpu:0"):
+        return {}
+    try:
+        if backend == "torch":
+            native.cuda.reset_peak_memory_stats(device)
+        else:
+            native.config.experimental.reset_memory_stats("GPU:0")
+        return {"peak_stats_reset": True}
+    except (ValueError, RuntimeError) as error:
+        return {"peak_stats_reset": False, "peak_reset_error": str(error)}
+
+
+def _synchronize(
+    native: Any, backend: str, device: str, parameters: list[Any], sat: Any | None = None
+) -> None:
+    if backend == "torch":
+        if device.startswith("cuda:"):
+            native.cuda.synchronize(device)
+        elif device == "mps":
+            native.mps.synchronize()
+    else:
+        # A pre-update loss alone does not wait for subsequent optimizer writes.
+        for parameter in parameters:
+            native.reduce_sum(parameter).numpy()
+        if sat is not None:
+            sat.numpy()
 
 
 def _training(
@@ -225,16 +354,7 @@ def _training(
         return sat.detach() if backend == "torch" else sat
 
     def synchronize(sat: Any | None = None) -> None:
-        if backend == "torch":
-            if device == "mps":
-                native.mps.synchronize()
-        else:
-            # A pre-update loss alone does not wait for subsequent optimizer writes.
-            # Read every updated variable as well, using only public TensorFlow APIs.
-            for parameter in params:
-                native.reduce_sum(parameter).numpy()
-            if sat is not None:
-                sat.numpy()
+        _synchronize(native, backend, device, params, sat)
 
     def reset() -> None:
         for parameter, value in zip(params, initial, strict=True):
@@ -275,20 +395,34 @@ def _training(
 
     _stage(record, "timed_training")
     synchronize()
+    memory_reset = _reset_peak_memory(native, backend, device, record["accelerator"])
     started = time.perf_counter()
     satisfactions = [step() for _ in range(steps)]
     synchronize(satisfactions[-1])
     training_s = time.perf_counter() - started
+    timed_memory = None
+    if memory_reset:
+        timed_memory = {
+            **_memory(native, backend, device),
+            **memory_reset,
+            "measurement_scope": "timed_training"
+            if memory_reset["peak_stats_reset"]
+            else "process_peak_reset_failed",
+            "includes_existing_allocations": True,
+        }
+    synchronization = "CPU"
+    if backend == "tensorflow":
+        synchronization = "updated variable reductions and output .numpy()"
+    elif device.startswith("cuda:"):
+        synchronization = "torch.cuda.synchronize"
+    elif device == "mps":
+        synchronization = "torch.mps.synchronize"
     record["timing"] = {
         "first_training_step_s": first_step_s,
         "warmup_steps": 2,
         "warm_training_s": training_s,
         "warm_step_ms": training_s * 1000 / steps,
-        "synchronization": "torch.mps.synchronize"
-        if device == "mps"
-        else (
-            "updated variable reductions and output .numpy()" if backend == "tensorflow" else "CPU"
-        ),
+        "synchronization": synchronization,
     }
     _stage(record, "finalize")
     final_sat = evaluate(training=False)
@@ -299,7 +433,7 @@ def _training(
         final_parameters=[value.tolist() for value in final],
         final_sat=final_value,
         pre_update_sats=[float(array(value)) for value in satisfactions],
-        memory=_memory(native, backend, device),
+        memory=timed_memory if timed_memory is not None else _memory(native, backend, device),
     )
     checks.update(
         final_output_placement=_result_device_matches(
@@ -326,16 +460,19 @@ def run(args: argparse.Namespace, record: dict) -> None:
     case = json.loads(args.case)
     mixed = args.backend == "tensorflow" and args.device == "gpu" and args.tf_placement == "mixed"
     if args.backend == "torch":
-        target = "torch-mps" if args.device == "gpu" else "torch-cpu"
+        target = "torch-" + ("cuda" if args.accelerator == "cuda" else "mps")
+        if args.device == "cpu":
+            target = "torch-cpu"
     else:
-        target = (
-            "tensorflow-metal-" + args.tf_placement if args.device == "gpu" else "tensorflow-cpu"
-        )
+        target = "tensorflow-" + ("cuda" if args.accelerator == "cuda" else "metal")
+        target = target + "-" + args.tf_placement if args.device == "gpu" else "tensorflow-cpu"
     record.update(
         case=case,
         steps=args.steps,
         execution="eager",
         tf_placement=args.tf_placement,
+        accelerator=args.accelerator,
+        tf32=args.tf32,
         tensorflow_placement_policy=("mixed" if mixed else "strict")
         if args.backend == "tensorflow"
         else None,
@@ -343,7 +480,9 @@ def run(args: argparse.Namespace, record: dict) -> None:
         allow_host_results=mixed,
     )
     _stage(record, "configure")
-    native, device, info = _configure(args.backend, args.device, args.tf_placement)
+    native, device, info = _configure(
+        args.backend, args.device, args.tf_placement, accelerator=args.accelerator, tf32=args.tf32
+    )
     _stage(record, "import_ltn")
     sys.path.insert(0, str(ROOT))
     import numpy as np
@@ -353,6 +492,7 @@ def run(args: argparse.Namespace, record: dict) -> None:
     ltn.set_backend(args.backend)
     record.update(
         device=device,
+        precision=info.pop("precision"),
         device_info=info,
         versions={
             "framework": native.__version__,
@@ -396,6 +536,8 @@ def main() -> int:
     parser.add_argument("--backend", choices=("torch", "tensorflow"), required=True)
     parser.add_argument("--device", choices=("cpu", "gpu"), required=True)
     parser.add_argument("--tf-placement", choices=("strict", "mixed"), default="strict")
+    parser.add_argument("--accelerator", choices=("apple", "cuda"), default="apple")
+    parser.add_argument("--tf32", choices=("disabled", "default"), default="disabled")
     parser.add_argument(
         "--case", required=True, help="JSON workload, using the existing CPU builders"
     )

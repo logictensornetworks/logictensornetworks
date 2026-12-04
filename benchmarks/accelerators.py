@@ -1,4 +1,4 @@
-"""Run bounded CPU/Apple-GPU checks and package results for review.
+"""Run bounded CPU, Apple GPU or NVIDIA CUDA checks and package results for review.
 
 Uses only the standard library in the supervisor. Each framework/device/case
 runs in a separate process, including when imports or GPU detection fail.
@@ -29,6 +29,9 @@ def matrix(
     devices: tuple[str, ...],
     repeats: int,
     tf_placement: str = "strict",
+    *,
+    accelerator: str = "apple",
+    tf32: str = "disabled",
 ) -> list[dict[str, Any]]:
     """Return matched cases, with bounded smoke checks before larger workloads."""
     if profile == "smoke":
@@ -62,6 +65,8 @@ def matrix(
             "steps": steps,
             "repeat": repeat,
             "tf_placement": tf_placement,
+            "accelerator": accelerator,
+            "tf32": tf32,
         }
         for repeat in range(repeats)
         for case in cases
@@ -73,13 +78,14 @@ def matrix(
 
 
 def target_label(job: dict[str, Any]) -> str:
-    """Distinguish requested mixed TensorFlow execution from strict GPU execution."""
+    """Distinguish CUDA, Apple, and mixed TensorFlow execution."""
     backend, device = job["backend"], job["device"]
     if device == "cpu":
         return backend + "-cpu"
     if backend == "torch":
-        return "torch-mps"
-    return "tensorflow-metal-" + job.get("tf_placement", "strict")
+        return "torch-cuda" if job.get("accelerator", "apple") == "cuda" else "torch-mps"
+    family = "cuda" if job.get("accelerator", "apple") == "cuda" else "metal"
+    return "tensorflow-" + family + "-" + job.get("tf_placement", "strict")
 
 
 def prepare_output(output: Path) -> None:
@@ -202,6 +208,15 @@ def _capture(command: list[str]) -> str | None:
 
 
 def _metadata(root: Path, args: argparse.Namespace, jobs: list[dict]) -> dict:
+    interpreters = {
+        backend: str(getattr(args, backend + "_python").expanduser().absolute())
+        for backend in args.backends
+    }
+    package_probe = (
+        "import importlib.metadata as m,json; "
+        "print(json.dumps({d.metadata['Name']: d.version for d in m.distributions()}, "
+        "sort_keys=True))"
+    )
     files = (
         "benchmarks/accelerators.py",
         "benchmarks/accelerator_worker.py",
@@ -220,6 +235,9 @@ def _metadata(root: Path, args: argparse.Namespace, jobs: list[dict]) -> dict:
         },
         "system": platform.system(),
         "machine": platform.machine(),
+        "platform": platform.platform(),
+        "cpu_count": os.cpu_count(),
+        "linux_cpu_info": _capture(["lscpu"]) if sys.platform.startswith("linux") else None,
         "macos": platform.mac_ver()[0],
         "python": sys.version,
         "cpu_model": _capture(["sysctl", "-n", "machdep.cpu.brand_string"])
@@ -230,10 +248,22 @@ def _metadata(root: Path, args: argparse.Namespace, jobs: list[dict]) -> dict:
         else None,
         "profile": args.profile,
         "tf_placement": args.tf_placement,
+        "accelerator": args.accelerator,
+        "tf32": args.tf32,
+        "interpreters": interpreters,
+        "installed_packages": {
+            backend: _capture([python, "-c", package_probe])
+            for backend, python in interpreters.items()
+        },
+        "nvidia_smi": _capture(["nvidia-smi"]) if args.accelerator == "cuda" else None,
         "timeout_per_worker_s": args.timeout,
         "jobs": jobs,
         "execution": "eager; both frameworks run serially in fresh processes",
-        "scope": "Apple GPU validation; not CUDA coverage or a held-out learning study",
+        "scope": (
+            "NVIDIA CUDA validation; not a held-out learning study"
+            if args.accelerator == "cuda"
+            else "Apple GPU validation; not CUDA coverage or a held-out learning study"
+        ),
     }
 
 
@@ -275,6 +305,20 @@ def main() -> int:
         "--backends", nargs="+", choices=("torch", "tensorflow"), default=["torch", "tensorflow"]
     )
     parser.add_argument("--devices", nargs="+", choices=("cpu", "gpu"), default=["cpu", "gpu"])
+    parser.add_argument("--accelerator", choices=("apple", "cuda"), default="apple")
+    parser.add_argument(
+        "--tf32",
+        choices=("disabled", "default"),
+        default="disabled",
+        help="Disable CUDA TF32 for controlled float32 comparisons, or preserve framework defaults",
+    )
+    for backend in ("tensorflow", "torch"):
+        parser.add_argument(
+            "--" + backend + "-python",
+            type=Path,
+            default=Path(sys.executable),
+            help="Python interpreter for this backend's isolated environment",
+        )
     parser.add_argument(
         "--tf-placement",
         choices=("strict", "mixed"),
@@ -293,7 +337,13 @@ def main() -> int:
     prepare_output(output)
     root = Path(__file__).resolve().parents[1]
     jobs = matrix(
-        args.profile, tuple(args.backends), tuple(args.devices), repeats, args.tf_placement
+        args.profile,
+        tuple(args.backends),
+        tuple(args.devices),
+        repeats,
+        args.tf_placement,
+        accelerator=args.accelerator,
+        tf32=args.tf32,
     )
     metadata = _metadata(root, args, jobs)
     (output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
@@ -305,7 +355,7 @@ def main() -> int:
             stem = f"{index:03d}-{job['backend']}-{job['device']}-{job['case']['id']}"
             destination = output / (stem + ".json")
             command = [
-                sys.executable,
+                metadata["interpreters"][job["backend"]],
                 str(worker),
                 "--backend",
                 job["backend"],
@@ -319,6 +369,10 @@ def main() -> int:
                 str(destination),
                 "--tf-placement",
                 job["tf_placement"],
+                "--accelerator",
+                job["accelerator"],
+                "--tf32",
+                job["tf32"],
             ]
             environment = {
                 **os.environ,

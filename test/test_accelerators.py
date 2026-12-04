@@ -38,6 +38,88 @@ def record() -> dict:
 
 
 class TestAcceleratorResults(unittest.TestCase):
+    def test_cuda_jobs_have_distinct_targets_and_preserve_the_same_cases(self) -> None:
+        apple = matrix("standard", ("tensorflow", "torch"), ("cpu", "gpu"), 2)
+        cuda = matrix(
+            "standard",
+            ("tensorflow", "torch"),
+            ("cpu", "gpu"),
+            2,
+            accelerator="cuda",
+            tf32="disabled",
+        )
+        self.assertEqual(len(cuda), 72)
+        self.assertEqual([job["case"] for job in apple], [job["case"] for job in cuda])
+        self.assertTrue(all(job["accelerator"] == "cuda" for job in cuda))
+        self.assertTrue(all(job["tf32"] == "disabled" for job in cuda))
+        self.assertEqual(
+            {target_label(job) for job in cuda},
+            {"tensorflow-cpu", "tensorflow-cuda-strict", "torch-cpu", "torch-cuda"},
+        )
+        self.assertEqual(
+            target_label(
+                {
+                    "backend": "tensorflow",
+                    "device": "gpu",
+                    "accelerator": "cuda",
+                    "tf_placement": "mixed",
+                }
+            ),
+            "tensorflow-cuda-mixed",
+        )
+
+    def test_cuda_cli_selects_each_framework_interpreter_and_preserves_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "run"
+            interpreters = {
+                backend: str(Path(temporary) / backend / "bin/python")
+                for backend in ("tensorflow", "torch")
+            }
+            selected = set()
+
+            def unavailable(command, root, environment, log, timeout):
+                backend = command[command.index("--backend") + 1]
+                self.assertEqual(command[0], interpreters[backend])
+                self.assertEqual(command[command.index("--accelerator") + 1], "cuda")
+                self.assertEqual(command[command.index("--tf32") + 1], "disabled")
+                selected.add(backend)
+                raise FileNotFoundError("Interpreter unavailable")
+
+            arguments = [
+                "accelerators.py",
+                "--output",
+                str(output),
+                "--accelerator",
+                "cuda",
+                "--tensorflow-python",
+                interpreters["tensorflow"],
+                "--torch-python",
+                interpreters["torch"],
+                "--devices",
+                "gpu",
+            ]
+            with (
+                patch.object(sys, "argv", arguments),
+                patch("benchmarks.accelerators.run_process", unavailable),
+            ):
+                self.assertEqual(main(), 1)
+            self.assertEqual(selected, {"tensorflow", "torch"})
+            metadata = json.loads((output / "metadata.json").read_text())
+            self.assertEqual(metadata["accelerator"], "cuda")
+            self.assertEqual(metadata["tf32"], "disabled")
+            self.assertEqual(metadata["interpreters"], interpreters)
+            results = [
+                json.loads(line) for line in (output / "results.jsonl").read_text().splitlines()
+            ]
+            self.assertEqual(len(results), 8)
+            self.assertTrue(all(row["status"] == "error" for row in results))
+            self.assertEqual(
+                {row["execution_target"] for row in results},
+                {"tensorflow-cuda-strict", "torch-cuda"},
+            )
+            with zipfile.ZipFile(output.with_suffix(".zip")) as bundle:
+                self.assertIsNone(bundle.testzip())
+
     def test_mixed_placement_has_explicit_labels_and_strict_remains_default(self) -> None:
         default = matrix("smoke", ("tensorflow", "torch"), ("cpu", "gpu"), 1)
         self.assertTrue(all(job["tf_placement"] == "strict" for job in default))

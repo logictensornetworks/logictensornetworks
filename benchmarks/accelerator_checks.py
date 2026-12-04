@@ -10,7 +10,11 @@ import numpy as np
 
 def _device_matches(found: str, backend: str, device: str) -> bool:
     if backend == "torch":
-        return found.split(":")[0] == device.split(":")[0]
+        found_type, requested_type = found.split(":")[0], device.split(":")[0]
+        if found_type != requested_type:
+            return False
+        # Workers resolve CUDA targets to cuda:N; another GPU must never count as a match.
+        return found == device if requested_type == "cuda" else True
     return found.upper().endswith(device.upper().lstrip("/"))
 
 
@@ -271,14 +275,17 @@ def run_checks(
             details["literal_device"] = placement(grounding.evaluate(literal).tensor)
             prediction = grounding.evaluate("p(a)").tensor
             details["explicit_predicate_device"] = require_device(prediction, result=True)
-            result = grounding.sat()
+            parameters = [network.weight, network.bias]
+            result, grads = gradients(grounding.sat, parameters)
             details["result_device"] = require_device(result, result=True)
             # One stable universal aggregation, followed by stable satisfaction aggregation.
             probability = 1 / (1 + np.exp(-0.31))
-            values = np.array([float(truth), (1 - 1e-4) * probability])
-            expected = 1 - np.sqrt(np.mean((1 - (1 - 1e-4) * values) ** 2))
-            np.testing.assert_allclose(array(result), expected, rtol=2e-5, atol=2e-6)
-            details["value"] = float(array(result))
+            stable = 1 - 1e-4
+            error = 1 - stable**2 * probability
+            root = np.sqrt(((1 - stable * float(truth)) ** 2 + error**2) / 2)
+            bias_gradient = stable**2 * error * probability * (1 - probability) / (2 * root)
+            expected_grads = [tensor([[0.3 * bias_gradient]]), tensor([bias_gradient])]
+            details.update(compare(result, tensor(1 - root), grads, expected_grads))
 
     cases = [
         ("native_cartesian_diagonal_gradients", cartesian_diagonal),
