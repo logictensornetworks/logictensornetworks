@@ -299,7 +299,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, list[dict[str,
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     columns = list(dict.fromkeys(key for row in rows for key in row))
     with path.open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=columns)
+        writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
@@ -332,7 +332,12 @@ def _prediction_summary(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _save_figure(figure: Any, output: Path) -> None:
     for extension in ("svg", "png"):
-        figure.savefig(output.with_suffix("." + extension), dpi=180, bbox_inches="tight")
+        destination = output.with_suffix("." + extension)
+        figure.savefig(destination, dpi=180, bbox_inches="tight")
+        if extension == "svg":
+            destination.write_text(
+                "\n".join(line.rstrip() for line in destination.read_text().splitlines()) + "\n"
+            )
 
 
 def plot_results(
@@ -506,17 +511,20 @@ def plot_results(
     axes[0, 0].legend(frameon=False)
     split = "/".join(sorted({row.get("evaluation_split", "unknown") for row in successful}))
     figure.suptitle(f"Paired final quality · {split} split", fontweight="bold")
-    counts = ", ".join(
-        f"{regime[1]}={sum(_group(row) == regime and row['metric'] == 'accuracy' and row['delta'] is not None for row in summaries['pairs'])}"
-        for regime in regimes
-    )
+    counts = []
+    for regime in regimes:
+        count = sum(
+            _group(row) == regime and row["metric"] == "accuracy" and row["delta"] is not None
+            for row in summaries["pairs"]
+        )
+        counts.append(f"{regime[1]}={count}")
     figure.text(
         0.02,
         0.015,
         "Points: paired seeds. Diamonds: mean differences; bars: descriptive 95% Student-t "
         "intervals (small n).\nOne fixed dataset/task; these intervals are not evidence "
         "of statistical equivalence. Lower Brier is better.\n"
-        f"Paired seed counts: {counts}. Intervals are unavailable for n<2.",
+        f"Paired seed counts: {', '.join(counts)}. Intervals are unavailable for n<2.",
         fontsize=8,
     )
     figure.tight_layout(rect=(0, 0.12, 1, 0.96))
