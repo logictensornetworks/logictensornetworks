@@ -1,0 +1,864 @@
+{
+  "metadata": {
+    "source_sha": "d8f8eabb96190932fdf3abb0462601bcb11af7b7",
+    "benchmark_sha256": {
+      "learning_precision.py": "939a5251d5626399365e06fc5c266875a9b9dc835509c7bbfdf9b2d34fa2ae39",
+      "learning_precision_control.py": "2a228f7536c7d784185474930956150614c1b649c2be1e488cd21aeda9ae9a23",
+      "learning_precision_metrics.py": "471dff3f09c948e14aed20443201f59b9bc83c41a2cdf38927c115d74aeb6443",
+      "learning_precision_ops.py": "31742612163ca6d0cdd02fbdcd06c8322b6973d5642ebe3342cb459813884072",
+      "learning_precision_task.py": "7f427bcc809565a7c96cd4a828538516e003a87829d72b7c17d63ae756a780f4"
+    },
+    "profile": "pilot",
+    "jobs": [
+      {
+        "profile": "pilot",
+        "regime": "n128",
+        "domain_size": 128,
+        "seed": 101,
+        "mode": "native",
+        "steps": 400,
+        "optimizer": "Adam(lr=0.01)"
+      },
+      {
+        "profile": "pilot",
+        "regime": "n128",
+        "domain_size": 128,
+        "seed": 101,
+        "mode": "accurate",
+        "steps": 400,
+        "optimizer": "Adam(lr=0.01)"
+      }
+    ],
+    "threads": 4,
+    "timeout_s": 1200,
+    "rss_limit_gib": 8,
+    "cpu_quota": "400000 100000",
+    "memory_limit_bytes": "17179869184"
+  },
+  "paired_predictions": [
+    {
+      "regime": "n128",
+      "domain_size": 128,
+      "seed": 101,
+      "decision_disagreement_rate": 0.0,
+      "probability_mae": 1.1141917749660806e-09,
+      "probability_max_abs_error": 1.3702098511370053e-08,
+      "initial_gradient_max_abs_difference": 2.2351741790771484e-08,
+      "initial_gradient_relative_l2_difference": 2.7953133273209765e-07
+    }
+  ],
+  "results": [
+    {
+      "event": "result",
+      "status": "ok",
+      "config": {
+        "profile": "pilot",
+        "regime": "n128",
+        "domain_size": 128,
+        "seed": 101,
+        "mode": "native",
+        "steps": 400,
+        "optimizer": "Adam(lr=0.01)"
+      },
+      "source_sha": "d8f8eabb96190932fdf3abb0462601bcb11af7b7",
+      "torch_version": "2.15.0+cpu",
+      "numpy_version": "2.5.4",
+      "python_version": "3.12.14",
+      "initial_weight": [
+        [
+          0.030182400718331337
+        ],
+        [
+          0.0014500421239063144
+        ],
+        [
+          -0.049849510192871094
+        ],
+        [
+          0.011975381523370743
+        ],
+        [
+          -0.027867600321769714
+        ],
+        [
+          -0.032895538955926895
+        ],
+        [
+          0.011037870310246944
+        ],
+        [
+          0.022202886641025543
+        ],
+        [
+          0.03350790590047836
+        ],
+        [
+          0.054316699504852295
+        ],
+        [
+          -0.005340177100151777
+        ],
+        [
+          -0.0519777350127697
+        ],
+        [
+          -0.021301794797182083
+        ],
+        [
+          0.03176821768283844
+        ],
+        [
+          -0.059786245226860046
+        ],
+        [
+          -0.04583684355020523
+        ]
+      ],
+      "initial_bias": [
+        0.0
+      ],
+      "final_weight": [
+        [
+          1.318616509437561
+        ],
+        [
+          0.9552594423294067
+        ],
+        [
+          -0.17048414051532745
+        ],
+        [
+          1.560886025428772
+        ],
+        [
+          -0.08927202969789505
+        ],
+        [
+          -0.9731054902076721
+        ],
+        [
+          -0.45807909965515137
+        ],
+        [
+          2.217195987701416
+        ],
+        [
+          -1.2850956916809082
+        ],
+        [
+          -0.9798060655593872
+        ],
+        [
+          0.16848120093345642
+        ],
+        [
+          -1.5841816663742065
+        ],
+        [
+          0.12835639715194702
+        ],
+        [
+          0.9880574345588684
+        ],
+        [
+          0.43383046984672546
+        ],
+        [
+          -2.209726333618164
+        ]
+      ],
+      "final_bias": [
+        -0.01314776111394167
+      ],
+      "first_gradient": [
+        [
+          -0.027080146595835686,
+          -0.0341666117310524,
+          0.008908331394195557,
+          -0.038053110241889954,
+          0.0197442639619112,
+          0.006585949100553989,
+          0.004132114816457033,
+          -0.07750380039215088,
+          0.04705173149704933,
+          0.039742983877658844,
+          0.000980644254013896,
+          0.024122245609760284,
+          0.031001463532447815,
+          -0.022392641752958298,
+          -0.023934191092848778,
+          0.06515846401453018
+        ],
+        [
+          0.011850131675601006
+        ]
+      ],
+      "evaluation_split": "validation",
+      "final_metrics": {
+        "accuracy": 0.99212646484375,
+        "auroc": 0.999786838889122,
+        "brier": 0.03287191749621305,
+        "positive_accuracy": 0.9908447265625,
+        "negative_accuracy": 0.993408203125,
+        "prevalence": 0.5,
+        "predicted_positive_rate": 0.49871826171875,
+        "positive_count": 8192,
+        "negative_count": 8192,
+        "pair_count": 16384,
+        "supervised_sat": 0.8186497703040678,
+        "transitivity_sat": 0.9680044138371544,
+        "conditional_violation_rate": 9.232757824762257e-05,
+        "unconditional_violation_rate": 1.52587890625e-05,
+        "antecedent_count": 10831,
+        "violation_count": 1,
+        "triple_count": 65536
+      },
+      "curve": [
+        {
+          "step": 0,
+          "validation": {
+            "accuracy": 0.62811279296875,
+            "auroc": 0.6874362528324127,
+            "brier": 0.2396157716439853,
+            "positive_accuracy": 0.6297607421875,
+            "negative_accuracy": 0.62646484375,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.50164794921875,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.5104435365129754,
+            "transitivity_sat": 0.8753270160152573,
+            "conditional_violation_rate": 0.13924798215105977,
+            "unconditional_violation_rate": 0.032379150390625,
+            "antecedent_count": 15239,
+            "violation_count": 2122,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 50,
+          "train_loss": 0.22874665260314941,
+          "train_supervised_sat": 0.6810877323150635,
+          "train_logic_sat": 0.9462288022041321,
+          "validation": {
+            "accuracy": 0.938720703125,
+            "auroc": 0.9886990189552307,
+            "brier": 0.10395218609723154,
+            "positive_accuracy": 0.916748046875,
+            "negative_accuracy": 0.960693359375,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.47802734375,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.6775255855002481,
+            "transitivity_sat": 0.917853228304019,
+            "conditional_violation_rate": 0.0005142974696564493,
+            "unconditional_violation_rate": 7.62939453125e-05,
+            "antecedent_count": 9722,
+            "violation_count": 5,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 100,
+          "train_loss": 0.1928272247314453,
+          "train_supervised_sat": 0.7358267903327942,
+          "train_logic_sat": 0.9327265024185181,
+          "validation": {
+            "accuracy": 0.9703369140625,
+            "auroc": 0.997141569852829,
+            "brier": 0.07165889379279355,
+            "positive_accuracy": 0.962890625,
+            "negative_accuracy": 0.977783203125,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.4925537109375,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.7322523436185104,
+            "transitivity_sat": 0.9371768899314854,
+            "conditional_violation_rate": 0.0,
+            "unconditional_violation_rate": 0.0,
+            "antecedent_count": 10344,
+            "violation_count": 0,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 150,
+          "train_loss": 0.1811838150024414,
+          "train_supervised_sat": 0.7469431757926941,
+          "train_logic_sat": 0.9603520035743713,
+          "validation": {
+            "accuracy": 0.98468017578125,
+            "auroc": 0.9992232769727707,
+            "brier": 0.0569996295072549,
+            "positive_accuracy": 0.9810791015625,
+            "negative_accuracy": 0.98828125,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.49639892578125,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.7612007344655471,
+            "transitivity_sat": 0.947389319028479,
+            "conditional_violation_rate": 0.0,
+            "unconditional_violation_rate": 0.0,
+            "antecedent_count": 10656,
+            "violation_count": 0,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 200,
+          "train_loss": 0.15601515769958496,
+          "train_supervised_sat": 0.7862154841423035,
+          "train_logic_sat": 0.9458358883857727,
+          "validation": {
+            "accuracy": 0.98370361328125,
+            "auroc": 0.999102458357811,
+            "brier": 0.04874576338927854,
+            "positive_accuracy": 0.9814453125,
+            "negative_accuracy": 0.9859619140625,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.49774169921875,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.7791649813009978,
+            "transitivity_sat": 0.9542789318495167,
+            "conditional_violation_rate": 9.279881217520415e-05,
+            "unconditional_violation_rate": 1.52587890625e-05,
+            "antecedent_count": 10776,
+            "violation_count": 1,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 250,
+          "train_loss": 0.15155088901519775,
+          "train_supervised_sat": 0.7886213064193726,
+          "train_logic_sat": 0.9651530981063843,
+          "validation": {
+            "accuracy": 0.98883056640625,
+            "auroc": 0.9996710419654846,
+            "brier": 0.042905187615830814,
+            "positive_accuracy": 0.98291015625,
+            "negative_accuracy": 0.9947509765625,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.49407958984375,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.7928156408299469,
+            "transitivity_sat": 0.9598746720536924,
+            "conditional_violation_rate": 0.0,
+            "unconditional_violation_rate": 0.0,
+            "antecedent_count": 10510,
+            "violation_count": 0,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 300,
+          "train_loss": 0.13134121894836426,
+          "train_supervised_sat": 0.8191625475883484,
+          "train_logic_sat": 0.9580340385437012,
+          "validation": {
+            "accuracy": 0.98785400390625,
+            "auroc": 0.999536782503128,
+            "brier": 0.03892282284660438,
+            "positive_accuracy": 0.9906005859375,
+            "negative_accuracy": 0.985107421875,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.50274658203125,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.8026644861194936,
+            "transitivity_sat": 0.9618964583162589,
+            "conditional_violation_rate": 0.0004493170381020848,
+            "unconditional_violation_rate": 7.62939453125e-05,
+            "antecedent_count": 11128,
+            "violation_count": 5,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 350,
+          "train_loss": 0.1209229826927185,
+          "train_supervised_sat": 0.8334541916847229,
+          "train_logic_sat": 0.9616327285766602,
+          "validation": {
+            "accuracy": 0.98931884765625,
+            "auroc": 0.9996434301137924,
+            "brier": 0.03563289430299168,
+            "positive_accuracy": 0.9862060546875,
+            "negative_accuracy": 0.992431640625,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.49688720703125,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.8111879521299259,
+            "transitivity_sat": 0.9660269251315549,
+            "conditional_violation_rate": 0.0,
+            "unconditional_violation_rate": 0.0,
+            "antecedent_count": 10708,
+            "violation_count": 0,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 400,
+          "train_loss": 0.1235317587852478,
+          "train_supervised_sat": 0.8288493156433105,
+          "train_logic_sat": 0.9654664993286133,
+          "validation": {
+            "accuracy": 0.99212646484375,
+            "auroc": 0.999786838889122,
+            "brier": 0.03287191749621305,
+            "positive_accuracy": 0.9908447265625,
+            "negative_accuracy": 0.993408203125,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.49871826171875,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.8186497703040678,
+            "transitivity_sat": 0.9680044138371544,
+            "conditional_violation_rate": 9.232757824762257e-05,
+            "unconditional_violation_rate": 1.52587890625e-05,
+            "antecedent_count": 10831,
+            "violation_count": 1,
+            "triple_count": 65536
+          }
+        }
+      ],
+      "train_s": 1.0981474889849778,
+      "wall_s": 2.126317365997238,
+      "peak_rss_mib": 359.02734375,
+      "block_rss_mib": [
+        321.94921875,
+        321.96875,
+        321.984375,
+        321.99609375,
+        322.01171875,
+        322.03125,
+        322.04296875,
+        322.05859375
+      ],
+      "dataset_sha256": "9db411895fa63b92fe76bd86d663f9de201e43eeb124e53d2e9c316f280fac42",
+      "returncode": 0,
+      "supervisor_peak_rss_mib": 352.14453125
+    },
+    {
+      "event": "result",
+      "status": "ok",
+      "config": {
+        "profile": "pilot",
+        "regime": "n128",
+        "domain_size": 128,
+        "seed": 101,
+        "mode": "accurate",
+        "steps": 400,
+        "optimizer": "Adam(lr=0.01)"
+      },
+      "source_sha": "d8f8eabb96190932fdf3abb0462601bcb11af7b7",
+      "torch_version": "2.15.0+cpu",
+      "numpy_version": "2.5.4",
+      "python_version": "3.12.14",
+      "initial_weight": [
+        [
+          0.030182400718331337
+        ],
+        [
+          0.0014500421239063144
+        ],
+        [
+          -0.049849510192871094
+        ],
+        [
+          0.011975381523370743
+        ],
+        [
+          -0.027867600321769714
+        ],
+        [
+          -0.032895538955926895
+        ],
+        [
+          0.011037870310246944
+        ],
+        [
+          0.022202886641025543
+        ],
+        [
+          0.03350790590047836
+        ],
+        [
+          0.054316699504852295
+        ],
+        [
+          -0.005340177100151777
+        ],
+        [
+          -0.0519777350127697
+        ],
+        [
+          -0.021301794797182083
+        ],
+        [
+          0.03176821768283844
+        ],
+        [
+          -0.059786245226860046
+        ],
+        [
+          -0.04583684355020523
+        ]
+      ],
+      "initial_bias": [
+        0.0
+      ],
+      "final_weight": [
+        [
+          1.318616509437561
+        ],
+        [
+          0.9552594423294067
+        ],
+        [
+          -0.17048414051532745
+        ],
+        [
+          1.560886025428772
+        ],
+        [
+          -0.08927202224731445
+        ],
+        [
+          -0.9731054902076721
+        ],
+        [
+          -0.45807909965515137
+        ],
+        [
+          2.217195987701416
+        ],
+        [
+          -1.2850956916809082
+        ],
+        [
+          -0.9798060655593872
+        ],
+        [
+          0.16848118603229523
+        ],
+        [
+          -1.5841816663742065
+        ],
+        [
+          0.12835639715194702
+        ],
+        [
+          0.9880574345588684
+        ],
+        [
+          0.43383046984672546
+        ],
+        [
+          -2.209726333618164
+        ]
+      ],
+      "final_bias": [
+        -0.013147757388651371
+      ],
+      "first_gradient": [
+        [
+          -0.027080142870545387,
+          -0.034166622906923294,
+          0.008908335119485855,
+          -0.03805309534072876,
+          0.019744258373975754,
+          0.006585946772247553,
+          0.004132106434553862,
+          -0.07750382274389267,
+          0.047051720321178436,
+          0.03974299505352974,
+          0.0009806461166590452,
+          0.024122241884469986,
+          0.031001467257738113,
+          -0.022392643615603447,
+          -0.023934202268719673,
+          0.06515847891569138
+        ],
+        [
+          0.011850133538246155
+        ]
+      ],
+      "evaluation_split": "validation",
+      "final_metrics": {
+        "accuracy": 0.99212646484375,
+        "auroc": 0.999786838889122,
+        "brier": 0.0328719175108093,
+        "positive_accuracy": 0.9908447265625,
+        "negative_accuracy": 0.993408203125,
+        "prevalence": 0.5,
+        "predicted_positive_rate": 0.49871826171875,
+        "positive_count": 8192,
+        "negative_count": 8192,
+        "pair_count": 16384,
+        "supervised_sat": 0.8186497702638162,
+        "transitivity_sat": 0.9680044137690672,
+        "conditional_violation_rate": 9.232757824762257e-05,
+        "unconditional_violation_rate": 1.52587890625e-05,
+        "antecedent_count": 10831,
+        "violation_count": 1,
+        "triple_count": 65536
+      },
+      "curve": [
+        {
+          "step": 0,
+          "validation": {
+            "accuracy": 0.62811279296875,
+            "auroc": 0.6874362528324127,
+            "brier": 0.2396157716439853,
+            "positive_accuracy": 0.6297607421875,
+            "negative_accuracy": 0.62646484375,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.50164794921875,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.5104435365129754,
+            "transitivity_sat": 0.8753270160152573,
+            "conditional_violation_rate": 0.13924798215105977,
+            "unconditional_violation_rate": 0.032379150390625,
+            "antecedent_count": 15239,
+            "violation_count": 2122,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 50,
+          "train_loss": 0.22874665260314941,
+          "train_supervised_sat": 0.6810877323150635,
+          "train_logic_sat": 0.9462288022041321,
+          "validation": {
+            "accuracy": 0.938720703125,
+            "auroc": 0.9886990189552307,
+            "brier": 0.10395218410124729,
+            "positive_accuracy": 0.916748046875,
+            "negative_accuracy": 0.960693359375,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.47802734375,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.6775255885951667,
+            "transitivity_sat": 0.9178532287882183,
+            "conditional_violation_rate": 0.0005142974696564493,
+            "unconditional_violation_rate": 7.62939453125e-05,
+            "antecedent_count": 9722,
+            "violation_count": 5,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 100,
+          "train_loss": 0.1928272247314453,
+          "train_supervised_sat": 0.7358267903327942,
+          "train_logic_sat": 0.9327265024185181,
+          "validation": {
+            "accuracy": 0.9703369140625,
+            "auroc": 0.997141569852829,
+            "brier": 0.07165889095292739,
+            "positive_accuracy": 0.962890625,
+            "negative_accuracy": 0.977783203125,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.4925537109375,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.7322523489230595,
+            "transitivity_sat": 0.9371768913515972,
+            "conditional_violation_rate": 0.0,
+            "unconditional_violation_rate": 0.0,
+            "antecedent_count": 10344,
+            "violation_count": 0,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 150,
+          "train_loss": 0.1811838150024414,
+          "train_supervised_sat": 0.7469431757926941,
+          "train_logic_sat": 0.9603520035743713,
+          "validation": {
+            "accuracy": 0.98468017578125,
+            "auroc": 0.9992232769727707,
+            "brier": 0.056999628622708035,
+            "positive_accuracy": 0.9810791015625,
+            "negative_accuracy": 0.98828125,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.49639892578125,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.7612007363179751,
+            "transitivity_sat": 0.9473893190579021,
+            "conditional_violation_rate": 0.0,
+            "unconditional_violation_rate": 0.0,
+            "antecedent_count": 10656,
+            "violation_count": 0,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 200,
+          "train_loss": 0.15601515769958496,
+          "train_supervised_sat": 0.7862154841423035,
+          "train_logic_sat": 0.9458358883857727,
+          "validation": {
+            "accuracy": 0.98370361328125,
+            "auroc": 0.999102458357811,
+            "brier": 0.048745763641776976,
+            "positive_accuracy": 0.9814453125,
+            "negative_accuracy": 0.9859619140625,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.49774169921875,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.7791649807291419,
+            "transitivity_sat": 0.9542789319296971,
+            "conditional_violation_rate": 9.279881217520415e-05,
+            "unconditional_violation_rate": 1.52587890625e-05,
+            "antecedent_count": 10776,
+            "violation_count": 1,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 250,
+          "train_loss": 0.15155088901519775,
+          "train_supervised_sat": 0.7886213064193726,
+          "train_logic_sat": 0.9651530981063843,
+          "validation": {
+            "accuracy": 0.98883056640625,
+            "auroc": 0.9996710419654846,
+            "brier": 0.04290518800684752,
+            "positive_accuracy": 0.98291015625,
+            "negative_accuracy": 0.9947509765625,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.49407958984375,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.7928156398858424,
+            "transitivity_sat": 0.9598746713247555,
+            "conditional_violation_rate": 0.0,
+            "unconditional_violation_rate": 0.0,
+            "antecedent_count": 10510,
+            "violation_count": 0,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 300,
+          "train_loss": 0.13134121894836426,
+          "train_supervised_sat": 0.8191625475883484,
+          "train_logic_sat": 0.9580340385437012,
+          "validation": {
+            "accuracy": 0.98785400390625,
+            "auroc": 0.999536782503128,
+            "brier": 0.03892282220561708,
+            "positive_accuracy": 0.9906005859375,
+            "negative_accuracy": 0.985107421875,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.50274658203125,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.8026644877441977,
+            "transitivity_sat": 0.961896458969864,
+            "conditional_violation_rate": 0.0004493170381020848,
+            "unconditional_violation_rate": 7.62939453125e-05,
+            "antecedent_count": 11128,
+            "violation_count": 5,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 350,
+          "train_loss": 0.1209229826927185,
+          "train_supervised_sat": 0.8334541916847229,
+          "train_logic_sat": 0.9616327285766602,
+          "validation": {
+            "accuracy": 0.98931884765625,
+            "auroc": 0.9996434301137924,
+            "brier": 0.03563289432861389,
+            "positive_accuracy": 0.9862060546875,
+            "negative_accuracy": 0.992431640625,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.49688720703125,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.8111879520623297,
+            "transitivity_sat": 0.96602692541171,
+            "conditional_violation_rate": 0.0,
+            "unconditional_violation_rate": 0.0,
+            "antecedent_count": 10708,
+            "violation_count": 0,
+            "triple_count": 65536
+          }
+        },
+        {
+          "step": 400,
+          "train_loss": 0.1235317587852478,
+          "train_supervised_sat": 0.8288493156433105,
+          "train_logic_sat": 0.9654664993286133,
+          "validation": {
+            "accuracy": 0.99212646484375,
+            "auroc": 0.999786838889122,
+            "brier": 0.0328719175108093,
+            "positive_accuracy": 0.9908447265625,
+            "negative_accuracy": 0.993408203125,
+            "prevalence": 0.5,
+            "predicted_positive_rate": 0.49871826171875,
+            "positive_count": 8192,
+            "negative_count": 8192,
+            "pair_count": 16384,
+            "supervised_sat": 0.8186497702638162,
+            "transitivity_sat": 0.9680044137690672,
+            "conditional_violation_rate": 9.232757824762257e-05,
+            "unconditional_violation_rate": 1.52587890625e-05,
+            "antecedent_count": 10831,
+            "violation_count": 1,
+            "triple_count": 65536
+          }
+        }
+      ],
+      "train_s": 1.23914418098866,
+      "wall_s": 2.275442012003623,
+      "peak_rss_mib": 359.359375,
+      "block_rss_mib": [
+        322.16015625,
+        322.17578125,
+        322.19140625,
+        322.20703125,
+        322.22265625,
+        322.2421875,
+        322.25390625,
+        322.26953125
+      ],
+      "dataset_sha256": "9db411895fa63b92fe76bd86d663f9de201e43eeb124e53d2e9c316f280fac42",
+      "returncode": 0,
+      "supervisor_peak_rss_mib": 359.6484375
+    }
+  ]
+}

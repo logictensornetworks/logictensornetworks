@@ -12,6 +12,13 @@ fails for a relation with millions of Cartesian pairs. An independent float64
 reference and a native matrix-product probe isolate accumulation error, rather
 than a different logical derivative. Those failures remain in the recorded data.
 
+**Follow-up, 2026-12-04:** a [paired learning study](learning-precision.md) completed
+30 PyTorch runs with native or more accurate parameter-gradient accumulation.
+All 15 pairs made identical final decisions on 32,768 held-out examples, with
+small continuous-score changes. This did not reveal a learning-accuracy blocker
+for that task; it does not erase the original numerical failures or establish
+TensorFlow/PyTorch predictive-quality equivalence.
+
 ## Experiment
 
 | Configuration | Revision |
@@ -215,7 +222,9 @@ The reproduction and acceptance criteria are tracked in
   large KBs have much lower first-call and memory costs. Large fact collections
   need fewer Python/model calls, through batched predicate evaluation or a
   compiled execution plan shared by the parser frontends.
-- Prioritize bounded Cartesian evaluation and accurate accumulation. Chunking
+- Keep accurate accumulation as the [#66 investigation](learning-precision.md),
+  rather than an established production learning-accuracy blocker. Prioritize
+  the measured scaling and execution bottlenecks. Bounded Cartesian evaluation
   must preserve global quantifiers and mask semantics; averaging independently
   quantified chunks is generally not equivalent.
 - Profile graph construction and full-worker memory separately from warmed
