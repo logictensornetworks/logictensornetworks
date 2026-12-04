@@ -297,6 +297,9 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, list[dict[str,
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        path.write_text("")
+        return
     columns = list(dict.fromkeys(key for row in rows for key in row))
     with path.open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")

@@ -1,0 +1,10 @@
+{
+  "numerical_source_revision": "277c7bf7ad89c2b4e247139a9473413a63542d09",
+  "metrics_file_committed_sha256": "fbf5553c95a4683c7135f00118e755bedae7fcdfba8aca21601e87082da914c8",
+  "metrics_file_plot_lint_fix_sha256": "18daa451b6731a33e7a5c6bc9b5f3d7ccd451f57531f4ba489a4e97949e450e8",
+  "changed_definitions": [
+    "plot_results"
+  ],
+  "numerical_function_ast_identical": true,
+  "note": "An equivalent plot-footer formatting fix landed shortly after the matrix started. This function is never called by training workers; all training/evaluation/statistical definitions match the recorded revision."
+}
