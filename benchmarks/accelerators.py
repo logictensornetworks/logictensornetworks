@@ -124,13 +124,18 @@ def run_process(command: list[str], root: Path, environment: dict, log: Any, tim
             else:
                 process.terminate()
             process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            if os.name == "posix":
-                os.killpg(process.pid, signal.SIGKILL)
-            else:
-                process.kill()
-            process.wait()
-        except ProcessLookupError:
+        except (subprocess.TimeoutExpired, ProcessLookupError):
+            pass
+        finally:
+            # The worker can exit on SIGTERM while a descendant ignores it.
+            # Reaping only the direct child must not leave that group running.
+            try:
+                if os.name == "posix":
+                    os.killpg(process.pid, signal.SIGKILL)
+                elif process.poll() is None:
+                    process.kill()
+            except ProcessLookupError:
+                pass
             process.wait()
         raise
 
@@ -207,7 +212,9 @@ def _capture(command: list[str]) -> str | None:
         return None
 
 
-def _metadata(root: Path, args: argparse.Namespace, jobs: list[dict]) -> dict:
+def _metadata(
+    root: Path, args: argparse.Namespace, jobs: list[dict], worker_environment: dict
+) -> dict:
     interpreters = {
         backend: str(getattr(args, backend + "_python").expanduser().absolute())
         for backend in args.backends
@@ -250,6 +257,17 @@ def _metadata(root: Path, args: argparse.Namespace, jobs: list[dict]) -> dict:
         "tf_placement": args.tf_placement,
         "accelerator": args.accelerator,
         "tf32": args.tf32,
+        "worker_environment": {
+            key: worker_environment.get(key)
+            for key in (
+                "TF_ENABLE_ONEDNN_OPTS",
+                "OMP_NUM_THREADS",
+                "OPENBLAS_NUM_THREADS",
+                "MKL_NUM_THREADS",
+                "TF_NUM_INTRAOP_THREADS",
+                "TF_NUM_INTEROP_THREADS",
+            )
+        },
         "interpreters": interpreters,
         "installed_packages": {
             backend: _capture([python, "-c", package_probe])
@@ -345,7 +363,16 @@ def main() -> int:
         accelerator=args.accelerator,
         tf32=args.tf32,
     )
-    metadata = _metadata(root, args, jobs)
+    environment = {
+        **os.environ,
+        "PYTORCH_ENABLE_MPS_FALLBACK": "0",
+        "PYTORCH_MPS_FAST_MATH": "0",
+        "OMP_NUM_THREADS": "4",
+        "OPENBLAS_NUM_THREADS": "4",
+        "MKL_NUM_THREADS": "4",
+        "TF_CPP_MIN_LOG_LEVEL": "2",
+    }
+    metadata = _metadata(root, args, jobs, environment)
     (output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     worker = root / "benchmarks" / "accelerator_worker.py"
     records = []
@@ -374,21 +401,17 @@ def main() -> int:
                 "--tf32",
                 job["tf32"],
             ]
-            environment = {
-                **os.environ,
-                "LTN_BACKEND": job["backend"],
-                "PYTORCH_ENABLE_MPS_FALLBACK": "0",
-                "PYTORCH_MPS_FAST_MATH": "0",
-                "OMP_NUM_THREADS": "4",
-                "OPENBLAS_NUM_THREADS": "4",
-                "MKL_NUM_THREADS": "4",
-                "TF_CPP_MIN_LOG_LEVEL": "2",
-            }
             print(f"[{index + 1}/{len(jobs)}] {stem}", flush=True)
             started = time.perf_counter()
             try:
                 with (output / (stem + ".log")).open("w") as log:
-                    exit_code = run_process(command, root, environment, log, args.timeout)
+                    exit_code = run_process(
+                        command,
+                        root,
+                        {**environment, "LTN_BACKEND": job["backend"]},
+                        log,
+                        args.timeout,
+                    )
                 record = read_worker_result(destination, exit_code)
             except subprocess.TimeoutExpired:
                 record = {"status": "timeout", "error": f"Exceeded {args.timeout}s"}

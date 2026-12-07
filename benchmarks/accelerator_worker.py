@@ -23,6 +23,37 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _execution_environment() -> dict[str, str | None]:
+    """Record numerical and thread settings without exposing unrelated environment data."""
+    names = (
+        "TF_ENABLE_ONEDNN_OPTS",
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "TF_NUM_INTRAOP_THREADS",
+        "TF_NUM_INTEROP_THREADS",
+    )
+    return {name: os.environ.get(name) for name in names}
+
+
+def _threading_configuration(native: Any, backend: str) -> dict[str, Any]:
+    """Read native thread configuration without changing the framework's settings."""
+    if backend == "torch":
+        return {
+            "intra_op_threads": native.get_num_threads(),
+            "inter_op_threads": native.get_num_interop_threads(),
+            "interpretation": "Native thread configuration reported by PyTorch",
+        }
+    return {
+        "intra_op_threads": native.config.threading.get_intra_op_parallelism_threads(),
+        "inter_op_threads": native.config.threading.get_inter_op_parallelism_threads(),
+        "interpretation": (
+            "Native TensorFlow configuration: 0 means automatic/default, not zero execution "
+            "threads; consult execution_environment for inherited thread settings"
+        ),
+    }
+
+
 def _stage(record: dict, name: str) -> None:
     record["stage"] = name
     print(json.dumps({"stage": name}), flush=True)
@@ -328,6 +359,7 @@ def _training(
         float32=all(value.dtype == np.float32 for value in [*initial, *gradient_arrays]),
         finite_initial_parameters=all(np.isfinite(value).all() for value in initial),
         finite_gradients=all(np.isfinite(value).all() for value in gradient_arrays),
+        nonzero_model_gradients=any(np.any(value != 0) for value in gradient_arrays),
         initial_satisfaction=math.isfinite(initial_value) and 0 <= initial_value <= 1,
     )
     if not all(checks.values()):
@@ -480,9 +512,17 @@ def run(args: argparse.Namespace, record: dict) -> None:
         allow_host_results=mixed,
     )
     _stage(record, "configure")
-    native, device, info = _configure(
-        args.backend, args.device, args.tf_placement, accelerator=args.accelerator, tf32=args.tf32
-    )
+    try:
+        native, device, info = _configure(
+            args.backend,
+            args.device,
+            args.tf_placement,
+            accelerator=args.accelerator,
+            tf32=args.tf32,
+        )
+    finally:
+        record["execution_environment"] = _execution_environment()
+    record["threading_configuration"] = _threading_configuration(native, args.backend)
     _stage(record, "import_ltn")
     sys.path.insert(0, str(ROOT))
     import numpy as np

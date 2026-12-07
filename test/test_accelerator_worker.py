@@ -1,4 +1,4 @@
-"""CPU dry runs and failure handling for the isolated Apple GPU worker."""
+"""CPU dry runs and failure handling for the isolated accelerator worker."""
 
 from __future__ import annotations
 
@@ -135,6 +135,11 @@ class AcceleratorWorkerTests(unittest.TestCase):
         self.assertTrue(all(record["checks"].values()))
         self.assertTrue(all("CPU:0" in value for value in record["placement"]["parameters"]))
         self.assertIn("CPU:0", record["placement"]["final_output"])
+        threading = record["threading_configuration"]
+        self.assertIn("0 means automatic/default", threading["interpretation"])
+        for name in ("intra_op_threads", "inter_op_threads"):
+            self.assertIsInstance(threading[name], int)
+            self.assertGreaterEqual(threading[name], 0)
         self.assertGreater(record["final_sat"], record["initial_sat"])
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
@@ -382,6 +387,85 @@ class AcceleratorWorkerTests(unittest.TestCase):
         self.assertEqual(record["placement"]["parameters"], ["cpu", "cpu"])
         self.assertTrue(record["device_info"]["cuda_hidden_for_cpu"])
         self.assertGreater(record["final_sat"], record["initial_sat"])
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
+    def test_worker_records_configured_environment_without_unrelated_secrets(self) -> None:
+        for inherited_mkl in (None, "2"):
+            with (
+                self.subTest(inherited_mkl=inherited_mkl),
+                patch.dict(
+                    os.environ,
+                    {"TF_ENABLE_ONEDNN_OPTS": "0", "LTN_TEST_SECRET": "must-not-appear"},
+                ),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                if inherited_mkl is None:
+                    os.environ.pop("MKL_NUM_THREADS", None)
+                else:
+                    os.environ["MKL_NUM_THREADS"] = inherited_mkl
+                result, output = self.run_worker(
+                    directory, "torch", {"kind": "relations", "n": 2}, accelerator="cuda"
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                contents = output.read_text()
+                record = json.loads(contents)
+                self.assertEqual(
+                    record["execution_environment"],
+                    {
+                        "TF_ENABLE_ONEDNN_OPTS": "0",
+                        "OMP_NUM_THREADS": "1",
+                        "OPENBLAS_NUM_THREADS": "1",
+                        "MKL_NUM_THREADS": inherited_mkl or "4",
+                        "TF_NUM_INTRAOP_THREADS": "1",
+                        "TF_NUM_INTEROP_THREADS": "1",
+                    },
+                )
+                self.assertEqual(record["threading_configuration"]["intra_op_threads"], 1)
+                self.assertEqual(record["threading_configuration"]["inter_op_threads"], 1)
+                self.assertNotIn("LTN_TEST_SECRET", contents)
+                self.assertNotIn("must-not-appear", contents)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
+    def test_training_rejects_all_zero_gradients_but_accepts_some_zero_parameters(self) -> None:
+        code = r"""
+import sys
+from unittest.mock import patch
+import numpy as np
+import torch
+import ltn
+from benchmarks.accelerator_worker import _training
+
+sys.path.insert(0, "benchmarks")
+original = torch.autograd.grad
+for all_zero in (True, False):
+    record = {"tf_placement": "strict", "accelerator": "cuda"}
+    def gradients(loss, parameters):
+        actual = original(loss, parameters)
+        return [torch.zeros_like(value) if all_zero or index == 0 else value
+                for index, value in enumerate(actual)]
+    with patch.object(torch.autograd, "grad", side_effect=gradients):
+        try:
+            _training(ltn, torch, "torch", "cpu", {"kind": "relations", "n": 2}, 2, record)
+        except AssertionError as error:
+            assert all_zero, record
+            assert record["checks"]["nonzero_model_gradients"] is False, record
+            assert "nonzero_model_gradients" in str(error), error
+        else:
+            assert not all_zero, "A workload with entirely zero gradients was accepted"
+            assert record["checks"]["nonzero_model_gradients"] is True, record
+            assert not np.any(record["initial_gradients"][0]), record
+            assert np.any(record["initial_gradients"][1]), record
+            assert all(record["checks"].values()), record
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=ROOT,
+            env={**os.environ, "LTN_BACKEND": "torch", "OMP_NUM_THREADS": "1"},
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_native_cuda_training_when_available(self) -> None:
         checked = False

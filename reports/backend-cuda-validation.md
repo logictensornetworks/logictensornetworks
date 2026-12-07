@@ -146,12 +146,30 @@ platform and Torch version; the Mac used Torch 2.15.0.
 
 ## Evidence and reproduction
 
-Use the [CUDA instructions](../benchmarks/accelerators_CUDA_README.md) with the
-tested commit. Retained evidence includes:
+The benchmark measurements used `40ad801`; the diagnostic script and this report
+were added later in `cefac4c`. Later review changes add runner metadata and
+failure-handling guards. To reproduce the measured code exactly, create a
+separate checkout from the current PR checkout:
+
+```bash
+git worktree add --detach /tmp/ltn-cuda-measured \
+  40ad801827c18722628f96943e043a9282923f66
+```
+
+Use a fresh path if that directory exists. Follow the
+[CUDA installation instructions](../benchmarks/accelerators_CUDA_README.md), then
+run `/tmp/ltn-cuda-measured/benchmarks/accelerators.py` with absolute paths to
+the two Python environments. Keep the diagnostic script in the current PR
+checkout and point it at the measured checkout, as shown below.
+
+Retained evidence includes:
 
 - [Independent analysis](backend-cuda-2026-12-07/analysis.json), including the
   complete comparison results, metadata, device settings and archive hashes.
 - [Per-worker timings](backend-cuda-2026-12-07/timings.csv).
+- Complete [smoke raw results](backend-cuda-2026-12-07/raw/ltn-cuda-smoke-1.tar.xz)
+  and [standard raw results](backend-cuda-2026-12-07/raw/ltn-cuda-standard-1.tar.xz),
+  with [verification instructions](backend-cuda-2026-12-07/raw/README.md).
 - [Float64 reference diagnostic](backend-cuda-2026-12-07/relations2048-float64-reference.json).
 - [Native TensorFlow probe](backend-cuda-2026-12-07/native_accumulation.py), its
   [default results](backend-cuda-2026-12-07/ltn-native-accumulation-default.json)
@@ -161,13 +179,14 @@ tested commit. Retained evidence includes:
 - [TensorFlow packages](backend-cuda-2026-12-07/tensorflow-freeze.txt) and
   [Torch packages](backend-cuda-2026-12-07/torch-freeze.txt).
 
-Run the native probe from the repository root with the TensorFlow CUDA environment:
+Run the native probe from the **current PR checkout**, with the TensorFlow CUDA
+environment and the measured checkout created above:
 
 ```bash
 OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 NVIDIA_TF32_OVERRIDE=0 \
   .venv-cuda-tensorflow/bin/python \
   reports/backend-cuda-2026-12-07/native_accumulation.py \
-  --repo-root "$PWD" --output /workspace/native-default.json
+  --repo-root /tmp/ltn-cuda-measured --output /workspace/native-default.json
 ```
 
 Repeat in a new process with `TF_ENABLE_ONEDNN_OPTS=0` and a distinct output
@@ -175,8 +194,12 @@ path for the CPU-kernel control. The probe's `status: ok` means execution
 completed; each variant separately records whether it meets the unchanged
 tolerance.
 
-The raw downloaded ZIPs retain all worker JSON and logs, including the failed
-comparisons. Their SHA-256 digests are:
+The published `tar.xz` archives retain every worker JSON, log, metadata and
+summary file from the downloaded ZIPs byte for byte, including the failed
+comparisons. Solid compression reduces the combined storage from about 13 MB
+to 1.5 MB. The [manifest](backend-cuda-2026-12-07/raw/manifest.json) records both
+archive digests and each member's size and SHA-256. The original ZIP digests
+remain available for matching separately downloaded originals:
 
 ```text
 ltn-cuda-smoke-1.zip
@@ -190,3 +213,25 @@ artifacts; a final account query returned zero pods. Estimated compute cost
 for the installation attempt and successful rental together was $0.24, based
 on elapsed time at $0.59/hour; storage is additional. This is an estimate,
 not the provider's invoice.
+
+## Subsequent runner review
+
+The PR review found and fixed three validation/reproducibility gaps after the
+hardware measurements: missing oneDNN/thread metadata, acceptance of entirely
+zero initial model gradients, and POSIX timeout cleanup that could leave a
+SIGTERM-ignoring descendant alive after its parent exited. Regression tests
+reproduced the failures before the fixes. The nonzero-gradient guard applies
+across the model; individual zero tensors/components remain valid. All 84
+training records in the saved smoke/standard evidence satisfy the new guard.
+
+Additional end-to-end regressions check that numerical mismatches return a
+failure and preserve the archive, and that interruption retains completed,
+interrupted and unstarted job records. The targeted local suite passes 34
+tests and nine subtests, with two native-CUDA tests skipped on the CPU host.
+A real CPU-host CUDA-mode smoke run passes all eight CPU workers and three CPU
+comparisons, explicitly rejects all eight GPU requests, and preserves all 35
+archive files. Its overridden oneDNN/thread controls are recorded correctly.
+
+These changes do not alter workload mathematics, optimization or comparison
+tolerances. They do not replace the recorded A40 run or make its two original
+numerical comparisons pass. The raw archives above preserve the original data.

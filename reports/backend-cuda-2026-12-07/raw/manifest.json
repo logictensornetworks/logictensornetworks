@@ -1,0 +1,749 @@
+{
+  "description": "Lossless repackage of original ZIP member files; all JSON snapshots, metadata, summaries and worker logs are retained byte for byte.",
+  "archives": [
+    {
+      "original_zip": "ltn-cuda-smoke-1.zip",
+      "original_zip_sha256": "c773d234c106d3bfd58ead726057cbac0dd8734835126c2a6a422bb290cc358d",
+      "published_archive": "ltn-cuda-smoke-1.tar.xz",
+      "files": {
+        "ltn-cuda-smoke-1/000-tensorflow-gpu-neural64.json": {
+          "bytes": 72384,
+          "sha256": "42cd512c968b3d9e4f31c13483ecaab12246e6aa82505561aab91e15a23353d1"
+        },
+        "ltn-cuda-smoke-1/000-tensorflow-gpu-neural64.log": {
+          "bytes": 1233,
+          "sha256": "bda6c6f0e012d4771aa24e7768da63e246f8f7cad52dd87ac9b6f3f17e16e2c3"
+        },
+        "ltn-cuda-smoke-1/001-torch-gpu-facts8.json": {
+          "bytes": 6820,
+          "sha256": "185cce99038d2986859f5068033f99009ec64e6ffb6e0b3d39d7c898ea4b07ce"
+        },
+        "ltn-cuda-smoke-1/001-torch-gpu-facts8.log": {
+          "bytes": 353,
+          "sha256": "fae60c5298025edb09263e347daa5fb9fa1a00e74bc263b504dcd3c3d8c17e5c"
+        },
+        "ltn-cuda-smoke-1/002-tensorflow-cpu-facts8.json": {
+          "bytes": 6943,
+          "sha256": "1612cd29fb2cf4e6b7f747cc3685ff8f9dcf642aa03878981dd889be3e8941fa"
+        },
+        "ltn-cuda-smoke-1/002-tensorflow-cpu-facts8.log": {
+          "bytes": 1227,
+          "sha256": "a6328e2ade263d73d8941819317312a6c04791f4c086aefe8c0897c3f30dbc04"
+        },
+        "ltn-cuda-smoke-1/003-tensorflow-cpu-neural64.json": {
+          "bytes": 71862,
+          "sha256": "e341dfa84ad3c1a0ab245a72a3a39c26d80806c838155e4cd570b7740116b257"
+        },
+        "ltn-cuda-smoke-1/003-tensorflow-cpu-neural64.log": {
+          "bytes": 1229,
+          "sha256": "cbb0e25e052295cf222e9a7dcafc9be759655dabb05f8c09b6e2fe43b738d4d8"
+        },
+        "ltn-cuda-smoke-1/004-torch-cpu-neural64.json": {
+          "bytes": 70957,
+          "sha256": "2f6244b89e8daa815566897d34a6cfd065e92d27533d9e306c0d49f1dd5a7e57"
+        },
+        "ltn-cuda-smoke-1/004-torch-cpu-neural64.log": {
+          "bytes": 355,
+          "sha256": "eff71639557420372064ceb9adf1e489305e2c8ec1ee0e991fd7f33304318d28"
+        },
+        "ltn-cuda-smoke-1/005-torch-gpu-relations16.json": {
+          "bytes": 6571,
+          "sha256": "cac4e9d33abdce5559d21b4ee65b4f8add443989bad313938c5f5ddd35dd7b90"
+        },
+        "ltn-cuda-smoke-1/005-torch-gpu-relations16.log": {
+          "bytes": 358,
+          "sha256": "9c921449b09d33621b0bacf31363657160657e533af39e0d24f07735d592c059"
+        },
+        "ltn-cuda-smoke-1/006-tensorflow-cpu-relations16.json": {
+          "bytes": 6422,
+          "sha256": "4555ccb78e9116d4701dc0f2ec1650b445a0e8321d867cf96a2ad3116516d4f9"
+        },
+        "ltn-cuda-smoke-1/006-tensorflow-cpu-relations16.log": {
+          "bytes": 1232,
+          "sha256": "ba7fadf4f9ccbb5a53bc2492a9710e6d140a6b2653fb79f0865de6c52eef2154"
+        },
+        "ltn-cuda-smoke-1/007-tensorflow-gpu-relations16.json": {
+          "bytes": 6940,
+          "sha256": "c4a6f0e3fcf576fcc2da92c15da6eed4e2e9c991ec75c1c2192fe534845ea4d2"
+        },
+        "ltn-cuda-smoke-1/007-tensorflow-gpu-relations16.log": {
+          "bytes": 1236,
+          "sha256": "b419c898fab6cbf89880b4c1f8f436bd5dc44d480df606efc072ba22888c74b0"
+        },
+        "ltn-cuda-smoke-1/008-torch-cpu-relations16.json": {
+          "bytes": 5713,
+          "sha256": "fa2280fda55d870bdebbf15fa5659f8cc31d93ff3729072d8f92c823cbaa153d"
+        },
+        "ltn-cuda-smoke-1/008-torch-cpu-relations16.log": {
+          "bytes": 358,
+          "sha256": "9a44ae9b555b365fa213e384c6db279c02d70465af01cabd345372cee89121a9"
+        },
+        "ltn-cuda-smoke-1/009-torch-cpu-facts8.json": {
+          "bytes": 5937,
+          "sha256": "58f9aa4c6c22a6d105e44e327c1d7844c316b83c506ece93e377294bcf59fbee"
+        },
+        "ltn-cuda-smoke-1/009-torch-cpu-facts8.log": {
+          "bytes": 353,
+          "sha256": "a42ce40223f08cafe4c8234dbf9086b7e8e5c2196943b89f7ec8d4ddf49087ea"
+        },
+        "ltn-cuda-smoke-1/010-tensorflow-cpu-checks.json": {
+          "bytes": 6281,
+          "sha256": "9a909583c69616adf8d7125d2847759905dab8bd72b3ee7f2c54ee5226604bb9"
+        },
+        "ltn-cuda-smoke-1/010-tensorflow-cpu-checks.log": {
+          "bytes": 1244,
+          "sha256": "622c15653c403a715590e830f3eb0d2ccd9179591e774c51a4cc4cb864240356"
+        },
+        "ltn-cuda-smoke-1/011-tensorflow-gpu-checks.json": {
+          "bytes": 6634,
+          "sha256": "36691f92753bd2dd06ac785788b42492c2e176c12b99f580b642e764fec62c6f"
+        },
+        "ltn-cuda-smoke-1/011-tensorflow-gpu-checks.log": {
+          "bytes": 1060,
+          "sha256": "1881898f49a0ebfc0d44a2fc73630defb808d6da3acaef78e3bc735ff1f84597"
+        },
+        "ltn-cuda-smoke-1/012-torch-gpu-checks.json": {
+          "bytes": 4883,
+          "sha256": "377a31c0c995b2df07f0278b12ba42c9fd7c42a967449dcf21a54368f34279b8"
+        },
+        "ltn-cuda-smoke-1/012-torch-gpu-checks.log": {
+          "bytes": 182,
+          "sha256": "1334ad2c4b19ee48d5d6e09abf9f9381495ccc6516d00b7f546e544297b358a9"
+        },
+        "ltn-cuda-smoke-1/013-torch-gpu-neural64.json": {
+          "bytes": 71830,
+          "sha256": "053e7720912a79aad994fe48198ffe4628f6e03df98a94eefccc8adf23fad0bf"
+        },
+        "ltn-cuda-smoke-1/013-torch-gpu-neural64.log": {
+          "bytes": 355,
+          "sha256": "76de67afa32a8ef0ceaa1ee38984f78f8477d2922f7ea2d57343abaa2d6c8c60"
+        },
+        "ltn-cuda-smoke-1/014-torch-cpu-checks.json": {
+          "bytes": 4202,
+          "sha256": "15421c5d8859d611a84b48e6bee531c3384a62d08c49f887d0b114a60e3d2b79"
+        },
+        "ltn-cuda-smoke-1/014-torch-cpu-checks.log": {
+          "bytes": 182,
+          "sha256": "3459538f273d0058180012f4536194677d1c84322a6f5304f9baceeac5e05c89"
+        },
+        "ltn-cuda-smoke-1/015-tensorflow-gpu-facts8.json": {
+          "bytes": 7450,
+          "sha256": "683efcd9afddfd99b4cd6d96aa8c77e885115b7c122df4fbac94c79b898f0008"
+        },
+        "ltn-cuda-smoke-1/015-tensorflow-gpu-facts8.log": {
+          "bytes": 1231,
+          "sha256": "a7d152914e5b224732133ef0a7d7922f93fdaa89112eb2c60e0f406c505f7606"
+        },
+        "ltn-cuda-smoke-1/metadata.json": {
+          "bytes": 14034,
+          "sha256": "791b9f8ccf45714273a2ac76b1baea6a6922bfdea0531748aba071d060ea2315"
+        },
+        "ltn-cuda-smoke-1/results.jsonl": {
+          "bytes": 260451,
+          "sha256": "e14b98ff5f459070cb25d41d65d4b21a472b8f22d9776992ba3294e1a140abd3"
+        },
+        "ltn-cuda-smoke-1/summary.json": {
+          "bytes": 13073,
+          "sha256": "87ec619d3234d1be33ff39b6adb7d2274cafd0b2257ce38eb3d90d7ae929be7d"
+        }
+      },
+      "published_archive_sha256": "e135eefd1ab5225475b648e67b5338d9553d32e9ee8369b251a541a9832e4a79"
+    },
+    {
+      "original_zip": "ltn-cuda-standard-1.zip",
+      "original_zip_sha256": "15c3b175ca2a436af96789858c419a67ce6499d0d04dd179001beb2fb71272db",
+      "published_archive": "ltn-cuda-standard-1.tar.xz",
+      "files": {
+        "ltn-cuda-standard-1/000-torch-cpu-relations2048.json": {
+          "bytes": 6117,
+          "sha256": "0315f4670bfc53327c8c28258e19d725ff57c6ebca7ed50a4def056447ff27c0"
+        },
+        "ltn-cuda-standard-1/000-torch-cpu-relations2048.log": {
+          "bytes": 363,
+          "sha256": "fa626b1eddcc5271337357a78472d098a7fdf9bc1ba5b58a1638d2e7db7a6daf"
+        },
+        "ltn-cuda-standard-1/001-tensorflow-gpu-masked512.json": {
+          "bytes": 7446,
+          "sha256": "63ae3ba139cd70ccf9528357a18c107e65676c5e55acdad663ac2dafb79d3ee6"
+        },
+        "ltn-cuda-standard-1/001-tensorflow-gpu-masked512.log": {
+          "bytes": 1237,
+          "sha256": "726565b2925e8f91f6e1e2f80912718e9e0e218850ccfef6c5a498472646d0eb"
+        },
+        "ltn-cuda-standard-1/002-tensorflow-gpu-facts1024.json": {
+          "bytes": 62743,
+          "sha256": "b734969bedb2069ae3ec6820c6575cfeca994ead80da0c706f123be3618463b4"
+        },
+        "ltn-cuda-standard-1/002-tensorflow-gpu-facts1024.log": {
+          "bytes": 1237,
+          "sha256": "938b1626f1504fe3122d899beff7cb0634b660d7614896b67b1197f98735c21b"
+        },
+        "ltn-cuda-standard-1/003-torch-cpu-typed2048.json": {
+          "bytes": 6270,
+          "sha256": "a84cb47bd7eee0f80522332d37743b5304e9f1466cd8a8af7b6deb1499345a23"
+        },
+        "ltn-cuda-standard-1/003-torch-cpu-typed2048.log": {
+          "bytes": 359,
+          "sha256": "58e4f5c4af5c6d79e5b4c826ed0c36f8e32e08d9c01fb847487cb3a378a3a2cc"
+        },
+        "ltn-cuda-standard-1/004-tensorflow-cpu-relations2048.json": {
+          "bytes": 6836,
+          "sha256": "c838899523f72f63ea4bff933c324e44161695ff38cf117a6bd5caaf430dc0f9"
+        },
+        "ltn-cuda-standard-1/004-tensorflow-cpu-relations2048.log": {
+          "bytes": 1237,
+          "sha256": "b348902a7d2d4103c77715883f21d48334f916bfb58f983f1e8ebfcaab4927e6"
+        },
+        "ltn-cuda-standard-1/005-torch-gpu-masked512.json": {
+          "bytes": 7076,
+          "sha256": "110beba47ad55642bc13f0f8ae02a03c4f54613e898ac0d741f3b87a700c6514"
+        },
+        "ltn-cuda-standard-1/005-torch-gpu-masked512.log": {
+          "bytes": 359,
+          "sha256": "30f0b7664d0605f01cfa09fe5fe7089472199bbb7a610ad1f91b514c6e4f035b"
+        },
+        "ltn-cuda-standard-1/006-tensorflow-gpu-relations512.json": {
+          "bytes": 7348,
+          "sha256": "feac3136a7e2adf2f9ec29308104b906c3271637353ada080e038d50e96fc9c6"
+        },
+        "ltn-cuda-standard-1/006-tensorflow-gpu-relations512.log": {
+          "bytes": 1240,
+          "sha256": "9cb01b17052ba132da697f5e594d38efe55ca9495b6189946ebac786a3a76a40"
+        },
+        "ltn-cuda-standard-1/007-torch-gpu-transitive64.json": {
+          "bytes": 7181,
+          "sha256": "18aa759a1f3cdc8a9e5ea2e173feb9160f672c007f10ecd006f9fc55240d8dff"
+        },
+        "ltn-cuda-standard-1/007-torch-gpu-transitive64.log": {
+          "bytes": 362,
+          "sha256": "a8bf3f84ac9656a5436baf0d2a94d0d6b69dacb5583e584ef0a18bcbe5ee9558"
+        },
+        "ltn-cuda-standard-1/008-tensorflow-gpu-neural8192.json": {
+          "bytes": 2534785,
+          "sha256": "ae38bc3600f1c5a883393527590ea323687314a66e1b2fc5e78a82f2af523071"
+        },
+        "ltn-cuda-standard-1/008-tensorflow-gpu-neural8192.log": {
+          "bytes": 1238,
+          "sha256": "3f3ed3ad289fd855ff6f7406928a03deff9832190727ef336db9c747920faa89"
+        },
+        "ltn-cuda-standard-1/009-tensorflow-gpu-facts128.json": {
+          "bytes": 14349,
+          "sha256": "e7579c6843fe0526d09d46bfc7e268e619a709aba322f24264ca45d50a3c3192"
+        },
+        "ltn-cuda-standard-1/009-tensorflow-gpu-facts128.log": {
+          "bytes": 1236,
+          "sha256": "86adeeb942281517b7bb672a66271a36fcff28140c8c25c253fa231deb6fe902"
+        },
+        "ltn-cuda-standard-1/010-torch-cpu-facts128.json": {
+          "bytes": 7917,
+          "sha256": "8cc96f1ecf56868f74a0f3533e6326d85606aca33c3de646326311012bb6b8fb"
+        },
+        "ltn-cuda-standard-1/010-torch-cpu-facts128.log": {
+          "bytes": 358,
+          "sha256": "1a46427e77228ad8a5e3b1d60efbd95d784d3bc8adeb1eb7382dfa53d9b90273"
+        },
+        "ltn-cuda-standard-1/011-tensorflow-gpu-diagonal65536.json": {
+          "bytes": 7393,
+          "sha256": "5efef60080462f27fa12d6f8e17833a4b914fa4a88d5eb4d0167b0467b95dd7b"
+        },
+        "ltn-cuda-standard-1/011-tensorflow-gpu-diagonal65536.log": {
+          "bytes": 1241,
+          "sha256": "03f0ae25af27f86cebe61a5e3c26903daa40ae694c03d435f150bade431b0951"
+        },
+        "ltn-cuda-standard-1/012-torch-gpu-relations2048.json": {
+          "bytes": 6981,
+          "sha256": "70991257e3535fd708dd88ef960ed32ca3a7f1828a5709eddddcfd1744901c9c"
+        },
+        "ltn-cuda-standard-1/012-torch-gpu-relations2048.log": {
+          "bytes": 363,
+          "sha256": "a8ef7fd7452660ccc198dbca43f275d4351fe9a2e33a149e9f1a890c099fe34d"
+        },
+        "ltn-cuda-standard-1/013-tensorflow-cpu-typed2048.json": {
+          "bytes": 6980,
+          "sha256": "de81b1bef7395070c8a232ab7094d5c1f1b710ef1ed1c7ce61adc16ea28a9ffd"
+        },
+        "ltn-cuda-standard-1/013-tensorflow-cpu-typed2048.log": {
+          "bytes": 1233,
+          "sha256": "e8e738fba48f6615f67362aeb66cb5517de7d705ed7ecc6c6710e6769993c364"
+        },
+        "ltn-cuda-standard-1/014-torch-cpu-masked512.json": {
+          "bytes": 6216,
+          "sha256": "0b2936870f561eac2694084c84338109c5d5df91a566769b5c4b8bc032338998"
+        },
+        "ltn-cuda-standard-1/014-torch-cpu-masked512.log": {
+          "bytes": 359,
+          "sha256": "629c8112d60833eb9f674065ca6a24885e9a55a1ec7756bd5e4e6277ea0b281c"
+        },
+        "ltn-cuda-standard-1/015-tensorflow-gpu-masked512.json": {
+          "bytes": 7446,
+          "sha256": "afb8b0867402dd03cfa7e19a530b22a26082cc8520cd9a4602a2bb12cbfbe482"
+        },
+        "ltn-cuda-standard-1/015-tensorflow-gpu-masked512.log": {
+          "bytes": 1237,
+          "sha256": "2879274eb3cf33ace430059d63ba0bc6b2462cf4a136a16f9d050107f152d7be"
+        },
+        "ltn-cuda-standard-1/016-torch-gpu-masked512.json": {
+          "bytes": 7077,
+          "sha256": "1cd61f64a2f208900b56c30ad846cdbed0a67fcd58a9bc7b9c3d0134290bdc66"
+        },
+        "ltn-cuda-standard-1/016-torch-gpu-masked512.log": {
+          "bytes": 359,
+          "sha256": "c3ce341ef497261d72437e20504cfa00b3451ff9957c2a9f8132469695b20a21"
+        },
+        "ltn-cuda-standard-1/017-torch-cpu-diagonal65536.json": {
+          "bytes": 6163,
+          "sha256": "6a74ecc649017b0f7bae91279db27a18ff6fcd141dc0571d735745464c51075c"
+        },
+        "ltn-cuda-standard-1/017-torch-cpu-diagonal65536.log": {
+          "bytes": 363,
+          "sha256": "45df3adb50c513c97813321e3c6fe3274cec70056d0bd04c7ba1aa262495736f"
+        },
+        "ltn-cuda-standard-1/018-tensorflow-cpu-masked512.json": {
+          "bytes": 6922,
+          "sha256": "19a886ce005e8c93363fef5e808ce68bdc9a15a886aa4d41015eb633824bbd4f"
+        },
+        "ltn-cuda-standard-1/018-tensorflow-cpu-masked512.log": {
+          "bytes": 1420,
+          "sha256": "8e0f6a4e89f9a90f5aa633681a51558ceda780eb2e9c838d356ed19224bf5833"
+        },
+        "ltn-cuda-standard-1/019-torch-gpu-transitive64.json": {
+          "bytes": 7178,
+          "sha256": "6efcdc0ccee55390c9b2a0686d8fe890e743cdf9b4da4acb147baef9a0ac4732"
+        },
+        "ltn-cuda-standard-1/019-torch-gpu-transitive64.log": {
+          "bytes": 362,
+          "sha256": "c856281ccfc16000f9daa3d51b95e302660d6937026eacadeefb13168be09b79"
+        },
+        "ltn-cuda-standard-1/020-tensorflow-cpu-masked512.json": {
+          "bytes": 6922,
+          "sha256": "cd4408270695bf196c4e864c0327908c20b883ceeab8b150b8367ace491a5903"
+        },
+        "ltn-cuda-standard-1/020-tensorflow-cpu-masked512.log": {
+          "bytes": 1420,
+          "sha256": "1ebaa5176cac5dd1751bd6e024ca866e7b0eccea4ca55257d05a488f99336e86"
+        },
+        "ltn-cuda-standard-1/021-torch-cpu-facts1024.json": {
+          "bytes": 19568,
+          "sha256": "71a1629ee0b2c082dd8a2520ca718615a2e72849ac8355da763fea1555a70efa"
+        },
+        "ltn-cuda-standard-1/021-torch-cpu-facts1024.log": {
+          "bytes": 359,
+          "sha256": "0ef357889bc5d2a1c087754c44d931ba60c9316968b05c6bd9e9664b23713d6d"
+        },
+        "ltn-cuda-standard-1/022-tensorflow-cpu-diagonal65536.json": {
+          "bytes": 6873,
+          "sha256": "3090d6964f382229552abdcf4f61f659a5917761211d2adbecf0a53f7c152cf4"
+        },
+        "ltn-cuda-standard-1/022-tensorflow-cpu-diagonal65536.log": {
+          "bytes": 1237,
+          "sha256": "259fcafca4839b38a52984c40c5a2a4336331a16f3f4d9836a8b36d6a5e64858"
+        },
+        "ltn-cuda-standard-1/023-tensorflow-gpu-relations512.json": {
+          "bytes": 7350,
+          "sha256": "501e33078dca21fcb9cfe81b5fd9ce3b192adb4294255d48c8e226b16575dd79"
+        },
+        "ltn-cuda-standard-1/023-tensorflow-gpu-relations512.log": {
+          "bytes": 1240,
+          "sha256": "b3f40affeb2cb26cf6e02c2104b4b7d196a64e52c84b37f39a66973d6aeaedb4"
+        },
+        "ltn-cuda-standard-1/024-tensorflow-cpu-neural8192.json": {
+          "bytes": 2534293,
+          "sha256": "3f8020362822ffa62aead1d1b02a4f271f4056f15672ec733d2de64997882b07"
+        },
+        "ltn-cuda-standard-1/024-tensorflow-cpu-neural8192.log": {
+          "bytes": 1234,
+          "sha256": "bcf025db1e0e4a030224544b635f38061711f2a8bf15323301b93caee4b848cd"
+        },
+        "ltn-cuda-standard-1/025-tensorflow-gpu-diagonal65536.json": {
+          "bytes": 7392,
+          "sha256": "fdaf61a7bb10d379a3e0874ed034823851a44923cff8d357a3670bf2ad757d43"
+        },
+        "ltn-cuda-standard-1/025-tensorflow-gpu-diagonal65536.log": {
+          "bytes": 1241,
+          "sha256": "0f3a08392469561887081ee50622a7dca90b07c747c68844a386ecd0e3e55514"
+        },
+        "ltn-cuda-standard-1/026-torch-cpu-typed2048.json": {
+          "bytes": 6268,
+          "sha256": "64d90c8e0255d2a86bc9ee29af15cf4258648adc752cb835de72e316fc6e51bd"
+        },
+        "ltn-cuda-standard-1/026-torch-cpu-typed2048.log": {
+          "bytes": 359,
+          "sha256": "680da0ae9b19a2f9a06a45c87836faa385153df7b1eb56b18ab2484ad5e78d7b"
+        },
+        "ltn-cuda-standard-1/027-tensorflow-cpu-transitive64.json": {
+          "bytes": 7101,
+          "sha256": "b0c22f667df271ba506ba05d122fda6317a55abf294ecf7b6c2018f2bdd35cbd"
+        },
+        "ltn-cuda-standard-1/027-tensorflow-cpu-transitive64.log": {
+          "bytes": 1424,
+          "sha256": "e5747223f044e106ac760c2fe320593a69c09ca0530f5a1c4316eacec2c80578"
+        },
+        "ltn-cuda-standard-1/028-tensorflow-cpu-relations512.json": {
+          "bytes": 6825,
+          "sha256": "d6ec52a2f9eafe9406094e2eeb872d4f3fbd27077686f8e026c36855cb77bf41"
+        },
+        "ltn-cuda-standard-1/028-tensorflow-cpu-relations512.log": {
+          "bytes": 1236,
+          "sha256": "80572950ea373b3af6576569c5f8fd7560ea4ecef639e802bf9d1c6f85b3e4d0"
+        },
+        "ltn-cuda-standard-1/029-tensorflow-cpu-typed2048.json": {
+          "bytes": 6978,
+          "sha256": "8cb599d2f835a7f0aa65613bd538526257c63e6e1d6205b1a201d40932acb90f"
+        },
+        "ltn-cuda-standard-1/029-tensorflow-cpu-typed2048.log": {
+          "bytes": 1233,
+          "sha256": "af17dc5a36f4830088c94436b7beb3fee0c7c9b7e067a60c46bd9d7dad66f8c2"
+        },
+        "ltn-cuda-standard-1/030-tensorflow-gpu-neural8192.json": {
+          "bytes": 2534786,
+          "sha256": "2a3f05d60fbdc68b3a02afb3725315e8d5defb0a07bdceab819b9e36fad3a21e"
+        },
+        "ltn-cuda-standard-1/030-tensorflow-gpu-neural8192.log": {
+          "bytes": 1238,
+          "sha256": "b63f1bd5c39c8ec389403f4d8b7fa6183661006abed4207c659d4dc78891bbdb"
+        },
+        "ltn-cuda-standard-1/031-torch-cpu-diagonal65536.json": {
+          "bytes": 6162,
+          "sha256": "9f2cddd262097a4162595b128d4d00ba6a2e3cd474a9f86b8331ed330ef22615"
+        },
+        "ltn-cuda-standard-1/031-torch-cpu-diagonal65536.log": {
+          "bytes": 363,
+          "sha256": "931796733a9dec98923d701aa7fa37c80ff55e806c43020619ee73afa55b8066"
+        },
+        "ltn-cuda-standard-1/032-torch-gpu-facts128.json": {
+          "bytes": 9163,
+          "sha256": "8fe7e30125a9dfb951368e2e36a3faa56f178443efabed27dfff8c94c23e4e4c"
+        },
+        "ltn-cuda-standard-1/032-torch-gpu-facts128.log": {
+          "bytes": 358,
+          "sha256": "6909776edec9ac35e86441546dafd69c88602a0fbc6224b4e9e0ecdfa4b5d678"
+        },
+        "ltn-cuda-standard-1/033-torch-gpu-relations512.json": {
+          "bytes": 6978,
+          "sha256": "ebd9ac36a3f1462fdf331522a607bfa5da560e5df4dcfb5202d0a663a2cdfbcc"
+        },
+        "ltn-cuda-standard-1/033-torch-gpu-relations512.log": {
+          "bytes": 362,
+          "sha256": "1763059b1eaf4771b6176f538bfa4419bfa1e5eccaeb0731f989a0741da4b09e"
+        },
+        "ltn-cuda-standard-1/034-tensorflow-cpu-relations512.json": {
+          "bytes": 6826,
+          "sha256": "5e7e24c6ee2f4689bcee763a7378a57445504c08e01f9c6c747dc0c5ba07df13"
+        },
+        "ltn-cuda-standard-1/034-tensorflow-cpu-relations512.log": {
+          "bytes": 1236,
+          "sha256": "26557e86a721aa5eb08d6c0a673b11258e0a99a50e46b8af2a2b4d1505c5161a"
+        },
+        "ltn-cuda-standard-1/035-tensorflow-cpu-neural8192.json": {
+          "bytes": 2534293,
+          "sha256": "4e087626dfc29b5b49179ab64ea4d9d651c44f30f714fbc20e67baaf3be743cc"
+        },
+        "ltn-cuda-standard-1/035-tensorflow-cpu-neural8192.log": {
+          "bytes": 1234,
+          "sha256": "09f7378d05eaf015bdc02d9dd7c6ad451ed2e991e24928efba01fef5446f817f"
+        },
+        "ltn-cuda-standard-1/036-tensorflow-gpu-typed2048.json": {
+          "bytes": 7498,
+          "sha256": "6634a02c55b49e29496dbcdf4a0c5680d50cbb1e2f0c59ed56a955d39ba7ef2e"
+        },
+        "ltn-cuda-standard-1/036-tensorflow-gpu-typed2048.log": {
+          "bytes": 1237,
+          "sha256": "f343d0e356d91f82b325b51650dce9103ab90633a90765d6b737674d71779053"
+        },
+        "ltn-cuda-standard-1/037-torch-cpu-transitive64.json": {
+          "bytes": 6313,
+          "sha256": "1a658b7f672402fa983dd92027dc0819898a1680b69c43806b358e6f7b9e78e4"
+        },
+        "ltn-cuda-standard-1/037-torch-cpu-transitive64.log": {
+          "bytes": 362,
+          "sha256": "b5fd4a2f087b66f8f2a8756f4fba3d0f641c4e2cb436dbf4d23cdb7ea5f3a301"
+        },
+        "ltn-cuda-standard-1/038-torch-gpu-diagonal65536.json": {
+          "bytes": 7025,
+          "sha256": "512cb719a36fcc36b9aab0bc7a39729660603153bef740b56f5ff776c105c800"
+        },
+        "ltn-cuda-standard-1/038-torch-gpu-diagonal65536.log": {
+          "bytes": 363,
+          "sha256": "92df745f4a69962993099771b98261cce2efe5fbeac8ea5c97b50193786b8211"
+        },
+        "ltn-cuda-standard-1/039-tensorflow-cpu-diagonal65536.json": {
+          "bytes": 6873,
+          "sha256": "895d11c5a5b9cee166b364e7f2318787449b4d7debaadb2708e254ab3364aaeb"
+        },
+        "ltn-cuda-standard-1/039-tensorflow-cpu-diagonal65536.log": {
+          "bytes": 1237,
+          "sha256": "f27bb406eb1d1a63f61a1930836d101cd720c723fc263dade12eb2249227faa7"
+        },
+        "ltn-cuda-standard-1/040-torch-cpu-neural8192.json": {
+          "bytes": 2533324,
+          "sha256": "16b324383c70545d33de180e0e143500b14ac96fa26c87529a4a801c7efe2c40"
+        },
+        "ltn-cuda-standard-1/040-torch-cpu-neural8192.log": {
+          "bytes": 360,
+          "sha256": "6fefd83f772a3519d00153c3f567ac9efa0399772fd81d47cb4c4a739c0e89ed"
+        },
+        "ltn-cuda-standard-1/041-tensorflow-gpu-facts1024.json": {
+          "bytes": 62745,
+          "sha256": "731e18d8c673ef775941a9b4cee4fbd02068c190b80f4eed2c4f709d6dd8bba9"
+        },
+        "ltn-cuda-standard-1/041-tensorflow-gpu-facts1024.log": {
+          "bytes": 1237,
+          "sha256": "b2d993747ab8f0a5d08195a56121f47923ed5bd76f685145fc8044adf8f1b44b"
+        },
+        "ltn-cuda-standard-1/042-torch-gpu-typed2048.json": {
+          "bytes": 7130,
+          "sha256": "98822f96e67c78d966a1e931d249541432d87e701eb8b6ce53adb71726b46eaf"
+        },
+        "ltn-cuda-standard-1/042-torch-gpu-typed2048.log": {
+          "bytes": 359,
+          "sha256": "bb82ae223d34354dadb28b5248217e14a7dcd604bfc2469f695f8ba0cce2221d"
+        },
+        "ltn-cuda-standard-1/043-torch-gpu-facts1024.json": {
+          "bytes": 23493,
+          "sha256": "98196be54414467b0d219721ee92c5cdd1309b054883e5a5ad2b03ac91f774d2"
+        },
+        "ltn-cuda-standard-1/043-torch-gpu-facts1024.log": {
+          "bytes": 359,
+          "sha256": "f149175ba2e85fd490eb9ea4fed40cce4d2c1b180b3c529b237130885c687c0f"
+        },
+        "ltn-cuda-standard-1/044-torch-gpu-facts1024.json": {
+          "bytes": 23495,
+          "sha256": "56f3cfc3f2ceef53fd7fbaf699dd044e8075d52738248a2d9acb2e069ba73cb6"
+        },
+        "ltn-cuda-standard-1/044-torch-gpu-facts1024.log": {
+          "bytes": 359,
+          "sha256": "9378cf69cecf079026ce3987dd2c4c9a9a3b64e998344f8f3a08ece3b8406290"
+        },
+        "ltn-cuda-standard-1/045-torch-cpu-transitive64.json": {
+          "bytes": 6314,
+          "sha256": "972437c4712b466f9734f59f1a454b672f1c7325f9b497cd39098e65f42acd2c"
+        },
+        "ltn-cuda-standard-1/045-torch-cpu-transitive64.log": {
+          "bytes": 362,
+          "sha256": "41525a8a6fe233cdac6b185c3c80cace95197e5b34601c9f291d90cfe4f6426a"
+        },
+        "ltn-cuda-standard-1/046-torch-gpu-typed2048.json": {
+          "bytes": 7135,
+          "sha256": "6052945a8d7e8de5da16996da0db8b0c566f134a4d3010d6d8aa7a44db95768d"
+        },
+        "ltn-cuda-standard-1/046-torch-gpu-typed2048.log": {
+          "bytes": 359,
+          "sha256": "cdf8397d82caf4b52808bc146684d5b369fdade536d2ed2ce319795669445eee"
+        },
+        "ltn-cuda-standard-1/047-torch-cpu-neural8192.json": {
+          "bytes": 2533324,
+          "sha256": "aee2d3bed7561aef669ea2dd7545b1dbb5811ea56b7b8e40acf2e5c73ebd03f5"
+        },
+        "ltn-cuda-standard-1/047-torch-cpu-neural8192.log": {
+          "bytes": 360,
+          "sha256": "6c84c632fd9b17e516ea9bbab3d904bdfb4a2892cbcbfd04bf188389969f7a0e"
+        },
+        "ltn-cuda-standard-1/048-torch-gpu-diagonal65536.json": {
+          "bytes": 7025,
+          "sha256": "0801e042882254aafaa8a9d03fbce8508533b2d6fdb753b6950cab78688c1a6c"
+        },
+        "ltn-cuda-standard-1/048-torch-gpu-diagonal65536.log": {
+          "bytes": 363,
+          "sha256": "441fb6cf5cd80d569cf7a8dc904c75a1d560874b389640d45bbd1fcef4dec412"
+        },
+        "ltn-cuda-standard-1/049-torch-cpu-facts1024.json": {
+          "bytes": 19566,
+          "sha256": "b3a53ddb80464470d85f34f20cf725251dcdb8ba43b78d871175da229a444213"
+        },
+        "ltn-cuda-standard-1/049-torch-cpu-facts1024.log": {
+          "bytes": 359,
+          "sha256": "73326fefb4cce235692bf911cf4459adeff8e431c60dbb580c6d5d955dff84f7"
+        },
+        "ltn-cuda-standard-1/050-torch-cpu-relations2048.json": {
+          "bytes": 6118,
+          "sha256": "01de03e39dd4ec71d66e353d5dbbf636f13fcbc388d2570ea133e0d709feac28"
+        },
+        "ltn-cuda-standard-1/050-torch-cpu-relations2048.log": {
+          "bytes": 363,
+          "sha256": "091d9069644f1965f5906c410f0118f48b3ca9df397234b93ef66003188af5b4"
+        },
+        "ltn-cuda-standard-1/051-tensorflow-gpu-transitive64.json": {
+          "bytes": 7617,
+          "sha256": "b02aeaebf5cea4802768031fd75baa73635785e0e33047920cb3b5cdde502b8d"
+        },
+        "ltn-cuda-standard-1/051-tensorflow-gpu-transitive64.log": {
+          "bytes": 1240,
+          "sha256": "dc522a64ace84ff2ccacd889f8a7962bff6da466c5368289fc48a4b06414b5d0"
+        },
+        "ltn-cuda-standard-1/052-tensorflow-cpu-facts128.json": {
+          "bytes": 13830,
+          "sha256": "b8a9ac34118af5b8a4d94dbc9d5dc92f116228cf2ed6c2a941f2695044e98e02"
+        },
+        "ltn-cuda-standard-1/052-tensorflow-cpu-facts128.log": {
+          "bytes": 1232,
+          "sha256": "056b41eecc5bf75a45060eebe47f8f204d44bacb1c5352e76bfc0d2a07d65c76"
+        },
+        "ltn-cuda-standard-1/053-torch-gpu-neural8192.json": {
+          "bytes": 2534121,
+          "sha256": "f25e07d13051ac4f2869f2f8212930366bb4bcf678649a9cfa47954516c53aad"
+        },
+        "ltn-cuda-standard-1/053-torch-gpu-neural8192.log": {
+          "bytes": 360,
+          "sha256": "0246484915d6717a326e1ea2d7de5f57e429cc9b918cf55287f560b6f2e7438b"
+        },
+        "ltn-cuda-standard-1/054-torch-cpu-relations512.json": {
+          "bytes": 6114,
+          "sha256": "e42061acfa4e5b12ff50cfa7d0b647e5f51b6ebf0c13391ae646e0803693de3f"
+        },
+        "ltn-cuda-standard-1/054-torch-cpu-relations512.log": {
+          "bytes": 362,
+          "sha256": "63438187f025681352e6c1f8e29c0881765408258ad984cb6fc6111c05723373"
+        },
+        "ltn-cuda-standard-1/055-torch-cpu-relations512.json": {
+          "bytes": 6112,
+          "sha256": "d1bcb42e5eb1ae2bcf0165880a7d51d247fcd2338a246e623fc9e460bf2936a3"
+        },
+        "ltn-cuda-standard-1/055-torch-cpu-relations512.log": {
+          "bytes": 362,
+          "sha256": "b2822046e287b9f2977ee10c5211ba3ba40b02d02d26168e4e28b6504f2e5f5a"
+        },
+        "ltn-cuda-standard-1/056-tensorflow-gpu-facts128.json": {
+          "bytes": 14349,
+          "sha256": "00dd5274862ace03da04ae47597fc9edec3231f7325ccbc3c4004ffb5ef23aa9"
+        },
+        "ltn-cuda-standard-1/056-tensorflow-gpu-facts128.log": {
+          "bytes": 1236,
+          "sha256": "d2694f9e9515c06b4a5247aa6ea83229ef57993c4700f49c55b759f683d13eb7"
+        },
+        "ltn-cuda-standard-1/057-tensorflow-cpu-transitive64.json": {
+          "bytes": 7101,
+          "sha256": "ec785a63c3bfa531d26a0b88ecb3dc237cb68bf8d683d03b40df58e26f328e01"
+        },
+        "ltn-cuda-standard-1/057-tensorflow-cpu-transitive64.log": {
+          "bytes": 1424,
+          "sha256": "bb9dacae3a90e5a523f1205a16e6de7de8572aa20da2ad0c45b68595a71b435e"
+        },
+        "ltn-cuda-standard-1/058-torch-cpu-facts128.json": {
+          "bytes": 7917,
+          "sha256": "f80744b319aa533a52bc8459bd0055ab92f6adbe8c36983298b4326096fa4792"
+        },
+        "ltn-cuda-standard-1/058-torch-cpu-facts128.log": {
+          "bytes": 358,
+          "sha256": "a71c8a8bda77e5021f897168506f88d11f42fed68b5b2e1d4a1df315240b13f4"
+        },
+        "ltn-cuda-standard-1/059-torch-gpu-facts128.json": {
+          "bytes": 9161,
+          "sha256": "98f904d2bc3fbb3d3120ab36f774f9aa2d37a4406a3930b0eac8432e4a7b8bb0"
+        },
+        "ltn-cuda-standard-1/059-torch-gpu-facts128.log": {
+          "bytes": 358,
+          "sha256": "726759c73db133dfefb648377c521ee57b33434bff69f523fa484fad6052f9c7"
+        },
+        "ltn-cuda-standard-1/060-torch-gpu-relations512.json": {
+          "bytes": 6981,
+          "sha256": "f53f97fa6ff23d74b2154baef8c4779be41c19619da2e4ec22ba33bcb48a8d67"
+        },
+        "ltn-cuda-standard-1/060-torch-gpu-relations512.log": {
+          "bytes": 362,
+          "sha256": "2dbd319eed8dc78eea0e4591072e4978b4294079b77e713ca5c236ab2936c3ac"
+        },
+        "ltn-cuda-standard-1/061-tensorflow-gpu-transitive64.json": {
+          "bytes": 7620,
+          "sha256": "f102894e9e3727484f343ef0d28096b47c524f6bfad34a9d1425331ad8cf8463"
+        },
+        "ltn-cuda-standard-1/061-tensorflow-gpu-transitive64.log": {
+          "bytes": 1240,
+          "sha256": "2a2b6872f6f177da404b050d04e325c92fd25ea5f0e3a034dd093e74a09a2f69"
+        },
+        "ltn-cuda-standard-1/062-tensorflow-gpu-relations2048.json": {
+          "bytes": 7348,
+          "sha256": "b71ed03ff5dac4e207a9629ec13f5aafcf507a8a912f705d374e372df0e12006"
+        },
+        "ltn-cuda-standard-1/062-tensorflow-gpu-relations2048.log": {
+          "bytes": 1241,
+          "sha256": "f78482979eed171689df0e1dd6df7c9891d50d2aa729b604f3b911670314305f"
+        },
+        "ltn-cuda-standard-1/063-tensorflow-gpu-relations2048.json": {
+          "bytes": 7349,
+          "sha256": "7ee677e98a3819b9225ae8c0c11f349d1e61a2f967d46f4f347e3075ad5d98d5"
+        },
+        "ltn-cuda-standard-1/063-tensorflow-gpu-relations2048.log": {
+          "bytes": 1241,
+          "sha256": "f19e875edfc20550bffada65e4abb269efa827a8b93a889a0e88ffbf7aa12417"
+        },
+        "ltn-cuda-standard-1/064-tensorflow-gpu-typed2048.json": {
+          "bytes": 7501,
+          "sha256": "eef7e45cc2d945c4bcae7c7bad0cd24cfa25326c4f53531e646df59c03a3c7ae"
+        },
+        "ltn-cuda-standard-1/064-tensorflow-gpu-typed2048.log": {
+          "bytes": 1237,
+          "sha256": "396c5fb3ae6c704c022717444a0708f12c05f649590cdf1f24ed52175891bb76"
+        },
+        "ltn-cuda-standard-1/065-torch-cpu-masked512.json": {
+          "bytes": 6217,
+          "sha256": "24063bca779c8b3cc54eb17041ea2b92bcab7f3464e2cdaa2d8f3ad5ff246475"
+        },
+        "ltn-cuda-standard-1/065-torch-cpu-masked512.log": {
+          "bytes": 359,
+          "sha256": "a108bb6d2a3596b5e4592e4f542e1be7461b20b15b4be30b9a917869bfc7923e"
+        },
+        "ltn-cuda-standard-1/066-tensorflow-cpu-facts128.json": {
+          "bytes": 13832,
+          "sha256": "6ab28aee48cf9043483f6040652095d76bdec7a1c96a5d46b33dbb9c4b747d89"
+        },
+        "ltn-cuda-standard-1/066-tensorflow-cpu-facts128.log": {
+          "bytes": 1232,
+          "sha256": "809e60aa3b086043e0bd537cee303b6095001911a44bf9e4197c07870828d3d9"
+        },
+        "ltn-cuda-standard-1/067-tensorflow-cpu-facts1024.json": {
+          "bytes": 62227,
+          "sha256": "d705ec042529e7895afd8112a796057c7dfa09082ad26d17421dea2006855ef4"
+        },
+        "ltn-cuda-standard-1/067-tensorflow-cpu-facts1024.log": {
+          "bytes": 1233,
+          "sha256": "d85f46aaca55197a58f4dc2f848db6d2e65a4001a7c08984dce4ed3b513da3fb"
+        },
+        "ltn-cuda-standard-1/068-tensorflow-cpu-relations2048.json": {
+          "bytes": 6836,
+          "sha256": "2cad4f0718aefe5737140b6f63786733233250896020114474cc03409531d72a"
+        },
+        "ltn-cuda-standard-1/068-tensorflow-cpu-relations2048.log": {
+          "bytes": 1237,
+          "sha256": "8e6acf1329c53cbc4f6aa5028b589c25f0b56e938b0d3c4461c242799fc08b46"
+        },
+        "ltn-cuda-standard-1/069-torch-gpu-relations2048.json": {
+          "bytes": 6980,
+          "sha256": "5ccbb29a2c5bbbaec4f0a5222e47c4987cbbe0a55997337c7af0a8018679babc"
+        },
+        "ltn-cuda-standard-1/069-torch-gpu-relations2048.log": {
+          "bytes": 363,
+          "sha256": "260e6c0a98abc05469a108d61d59f64c70f646c7a102c32d9fe316a1c73800a6"
+        },
+        "ltn-cuda-standard-1/070-torch-gpu-neural8192.json": {
+          "bytes": 2534121,
+          "sha256": "2124bcbf71d87a8da8be16cf857b45af1a358a2c7233ff759a66b8bdd78c5450"
+        },
+        "ltn-cuda-standard-1/070-torch-gpu-neural8192.log": {
+          "bytes": 360,
+          "sha256": "af2cbb065e46ada12629ff38ebbb13ce8794e70cca54f4af0ae930dfbfc1f7a9"
+        },
+        "ltn-cuda-standard-1/071-tensorflow-cpu-facts1024.json": {
+          "bytes": 62227,
+          "sha256": "64b6fea9637e8d28162a6bd8c101d2da6ff1cd7b1a55bcade2ce011af19b3239"
+        },
+        "ltn-cuda-standard-1/071-tensorflow-cpu-facts1024.log": {
+          "bytes": 1233,
+          "sha256": "edd5f3fa893f6a81c3ff21226f60eed0b3957487f817ae5292a454419cce694d"
+        },
+        "ltn-cuda-standard-1/metadata.json": {
+          "bytes": 31009,
+          "sha256": "ec33c61282ae7ce079ea8cdb402b3574e755c713824668850c0a0c5ddda6a993"
+        },
+        "ltn-cuda-standard-1/results.jsonl": {
+          "bytes": 15397776,
+          "sha256": "6e3da65adc527d7b93443de65c418efdb65b35a945858fe62af5407cd8bbb270"
+        },
+        "ltn-cuda-standard-1/summary.json": {
+          "bytes": 78191,
+          "sha256": "fb19c3eaee165249ac91b4bcd44b7031f76e55f2f86466d3f85fa3b7cca59e8a"
+        }
+      },
+      "published_archive_sha256": "183b5e47e9509de73ff4ced586b0801bab016f49aa5922ad679473b440ce7417"
+    }
+  ]
+}

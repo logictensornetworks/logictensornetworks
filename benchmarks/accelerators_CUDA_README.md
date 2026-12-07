@@ -107,7 +107,13 @@ placement, values, gradients and updates. If installation or discovery fails,
 preserve the failed command and its output before starting the benchmark.
 
 The result ZIP records installed package names and versions for both selected
-interpreters. The requirement files pin the main packages, not every transitive
+interpreters. New runs also record the oneDNN and CPU thread environment controls,
+plus each framework's native thread configuration. TensorFlow's native value
+`0` means automatic/default configuration; consult the recorded environment
+settings as well. An unset oneDNN variable preserves the framework's default.
+Only these named controls are recorded, not the complete environment.
+
+The requirement files pin the main packages, not every transitive
 dependency. For pip-compatible installation snapshots, also save separate freezes:
 
 ```bash
