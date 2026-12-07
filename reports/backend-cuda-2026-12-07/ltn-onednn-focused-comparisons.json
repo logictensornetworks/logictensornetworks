@@ -1,0 +1,121 @@
+{
+  "scope": "Focused diagnostic rerun only; original standard matrix remains needs_review",
+  "environment": {
+    "TF_ENABLE_ONEDNN_OPTS": "0"
+  },
+  "worker": "ltn-tf-cpu-onednn-off-relations2048.json",
+  "worker_sha256": "926f1b5694682bcbf304cc48727904d44282d4e16c721beddf3ef78a26ed4b26",
+  "comparisons": [
+    {
+      "left_execution_target": "tensorflow-cpu",
+      "right_execution_target": "torch-cpu",
+      "status": "ok",
+      "rtol": 0.0003,
+      "atol": 3e-06,
+      "fields": {
+        "initial_parameters": {
+          "passed": true,
+          "max_abs_difference": 0.0
+        },
+        "initial_gradients": {
+          "passed": true,
+          "max_abs_difference": 1.360476016998291e-05
+        },
+        "one_update_parameters": {
+          "passed": true,
+          "max_abs_difference": 6.854534149169922e-07
+        },
+        "final_parameters": {
+          "passed": true,
+          "max_abs_difference": 1.2695789337158203e-05
+        },
+        "initial_sat": {
+          "passed": true,
+          "max_abs_difference": 5.960464477539063e-08
+        },
+        "one_update_sat": {
+          "passed": true,
+          "max_abs_difference": 1.1920928955078125e-07
+        },
+        "final_sat": {
+          "passed": true,
+          "max_abs_difference": 1.7881393432617188e-06
+        }
+      }
+    },
+    {
+      "left_execution_target": "tensorflow-cpu",
+      "right_execution_target": "torch-cuda",
+      "status": "ok",
+      "rtol": 0.0003,
+      "atol": 3e-06,
+      "fields": {
+        "initial_parameters": {
+          "passed": true,
+          "max_abs_difference": 0.0
+        },
+        "initial_gradients": {
+          "passed": true,
+          "max_abs_difference": 1.5832483768463135e-06
+        },
+        "one_update_parameters": {
+          "passed": true,
+          "max_abs_difference": 7.450580596923828e-08
+        },
+        "final_parameters": {
+          "passed": true,
+          "max_abs_difference": 5.364418029785156e-07
+        },
+        "initial_sat": {
+          "passed": true,
+          "max_abs_difference": 5.960464477539063e-08
+        },
+        "one_update_sat": {
+          "passed": true,
+          "max_abs_difference": 0.0
+        },
+        "final_sat": {
+          "passed": true,
+          "max_abs_difference": 0.0
+        }
+      }
+    },
+    {
+      "left_execution_target": "tensorflow-cpu",
+      "right_execution_target": "tensorflow-cuda-strict",
+      "status": "ok",
+      "rtol": 0.0003,
+      "atol": 3e-06,
+      "fields": {
+        "initial_parameters": {
+          "passed": true,
+          "max_abs_difference": 0.0
+        },
+        "initial_gradients": {
+          "passed": true,
+          "max_abs_difference": 1.5832483768463135e-06
+        },
+        "one_update_parameters": {
+          "passed": true,
+          "max_abs_difference": 7.450580596923828e-08
+        },
+        "final_parameters": {
+          "passed": true,
+          "max_abs_difference": 5.364418029785156e-07
+        },
+        "initial_sat": {
+          "passed": true,
+          "max_abs_difference": 5.960464477539063e-08
+        },
+        "one_update_sat": {
+          "passed": true,
+          "max_abs_difference": 0.0
+        },
+        "final_sat": {
+          "passed": true,
+          "max_abs_difference": 5.960464477539063e-08
+        }
+      }
+    }
+  ]
+}

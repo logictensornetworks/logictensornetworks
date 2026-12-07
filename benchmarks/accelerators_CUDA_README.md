@@ -5,8 +5,11 @@ CPU/CUDA. Run the smoke check first, then the standard benchmark. Each worker
 runs in a fresh process, and workers run serially. Both frameworks execute
 eagerly with float32 tensors and momentum-free SGD.
 
-These instructions have not yet been validated on remote NVIDIA hardware. Local
-tests and package resolution do not establish CUDA execution or performance.
+The [NVIDIA A40 validation report](../reports/backend-cuda-validation.md) records
+real CUDA execution with both backends. Smoke passed; all 72 standard workers
+completed, with two numerical comparisons flagging the previously observed
+TensorFlow CPU accumulation error. The report preserves those failures and
+compares the gradients with an independent float64 reference.
 
 ## 1. Check the machine
 
@@ -44,8 +47,19 @@ source "$HOME/.local/bin/env"
 Use a fresh checkout name. If it already exists, choose another name or update
 your existing checkout explicitly.
 
+Install on the container's local disk. On providers where `/workspace` is a
+network-backed volume, extracting the CUDA wheels there can time out. The
+commands below use `/tmp` for the checkout, environments and package cache,
+and `/workspace` for result files. Allow enough local disk space for both
+framework environments and their CUDA packages; the validated container used
+60 GB. The longer download timeout also helps with large wheels.
+
 ```bash
-cd /workspace
+export UV_HTTP_TIMEOUT=300
+export UV_CACHE_DIR=/tmp/ltn-uv-cache
+export UV_CONCURRENT_DOWNLOADS=4
+
+cd /tmp
 git clone --branch test/cuda-validation --single-branch \
   https://github.com/logictensornetworks/logictensornetworks.git ltn-cuda-validation
 cd ltn-cuda-validation

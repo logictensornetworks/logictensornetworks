@@ -1,0 +1,362 @@
+{
+  "status": "ok",
+  "backend": "tensorflow",
+  "requested_device": "cpu",
+  "case": {
+    "id": "relations2048",
+    "kind": "relations",
+    "n": 2048
+  },
+  "steps": 20,
+  "execution": "eager",
+  "tf_placement": "strict",
+  "accelerator": "cuda",
+  "tf32": "disabled",
+  "tensorflow_placement_policy": "strict",
+  "execution_target": "tensorflow-cpu",
+  "allow_host_results": false,
+  "stage": "complete",
+  "device": "/CPU:0",
+  "precision": {
+    "requested_tf32": "disabled",
+    "applicable": false
+  },
+  "device_info": {
+    "physical_gpus": [],
+    "soft_device_placement": false,
+    "build_info": {
+      "cpu_compiler": "/usr/lib/llvm-18/bin/clang",
+      "cuda_compute_capabilities": [
+        "sm_60",
+        "sm_70",
+        "sm_80",
+        "sm_89",
+        "compute_90"
+      ],
+      "cuda_version": "12.5.1",
+      "cudnn_version": "9",
+      "is_cuda_build": true,
+      "is_rocm_build": false,
+      "is_tensorrt_build": false
+    },
+    "cuda_hidden_for_cpu": true
+  },
+  "versions": {
+    "framework": "2.18.1",
+    "numpy": "2.0.2",
+    "python": "3.12.3"
+  },
+  "source_path": "/tmp/ltn-cuda-validation",
+  "source_sha": "40ad801827c18722628f96943e043a9282923f66",
+  "details": {
+    "n": 2048,
+    "d": 8,
+    "parameter_shapes": [
+      [
+        16,
+        1
+      ],
+      [
+        1
+      ]
+    ],
+    "parameter_count": 17,
+    "seed": 20261202,
+    "formula": "forall x: exists y: R(x,y)",
+    "diagonal": false,
+    "evaluated_pairs": 4194304
+  },
+  "units_per_step": 4194304,
+  "optimizer": {
+    "name": "SGD",
+    "learning_rate": 0.05,
+    "momentum": 0
+  },
+  "placement": {
+    "model_matmuls": [
+      "/job:localhost/replica:0/task:0/device:CPU:0"
+    ],
+    "observation_scope": "initial_eager_forward_only",
+    "parameters": [
+      "/job:localhost/replica:0/task:0/device:CPU:0",
+      "/job:localhost/replica:0/task:0/device:CPU:0"
+    ],
+    "initial_output": "/job:localhost/replica:0/task:0/device:CPU:0",
+    "initial_gradients": [
+      "/job:localhost/replica:0/task:0/device:CPU:0",
+      "/job:localhost/replica:0/task:0/device:CPU:0"
+    ],
+    "final_output": "/job:localhost/replica:0/task:0/device:CPU:0"
+  },
+  "checks": {
+    "parameter_placement": true,
+    "model_matmul_placement": true,
+    "output_placement": true,
+    "gradient_placement": true,
+    "float32": true,
+    "finite_initial_parameters": true,
+    "finite_gradients": true,
+    "initial_satisfaction": true,
+    "sgd_update": true,
+    "warmup_reset": true,
+    "final_output_placement": true,
+    "finite_final_parameters": true,
+    "finite_training_satisfaction": true,
+    "final_satisfaction": true,
+    "nondecreasing_satisfaction": true
+  },
+  "initial_parameters": [
+    [
+      [
+        -0.011272761039435863
+      ],
+      [
+        0.0947737991809845
+      ],
+      [
+        0.41368022561073303
+      ],
+      [
+        -0.4353678524494171
+      ],
+      [
+        0.3690592646598816
+      ],
+      [
+        0.16018162667751312
+      ],
+      [
+        -0.017594529315829277
+      ],
+      [
+        -0.310293972492218
+      ],
+      [
+        -0.13137812912464142
+      ],
+      [
+        -0.24591562151908875
+      ],
+      [
+        -0.2555047571659088
+      ],
+      [
+        -0.04393738508224487
+      ],
+      [
+        0.1926717460155487
+      ],
+      [
+        -0.3611146807670593
+      ],
+      [
+        -0.47741973400115967
+      ],
+      [
+        -0.23967570066452026
+      ]
+    ],
+    [
+      -0.0177497286349535
+    ]
+  ],
+  "initial_gradients": [
+    [
+      [
+        -6.46626140223816e-05
+      ],
+      [
+        0.005312949884682894
+      ],
+      [
+        0.03519710153341293
+      ],
+      [
+        -0.03214836120605469
+      ],
+      [
+        0.02856426127254963
+      ],
+      [
+        0.017983531579375267
+      ],
+      [
+        -0.00019947602413594723
+      ],
+      [
+        -0.02579488418996334
+      ],
+      [
+        0.03102671168744564
+      ],
+      [
+        0.05853539705276489
+      ],
+      [
+        0.06240593269467354
+      ],
+      [
+        0.011784927919507027
+      ],
+      [
+        -0.04950319230556488
+      ],
+      [
+        0.09361086785793304
+      ],
+      [
+        0.11436426639556885
+      ],
+      [
+        0.06280118972063065
+      ]
+    ],
+    [
+      -0.15962189435958862
+    ]
+  ],
+  "initial_sat": 0.5733582377433777,
+  "one_update_parameters": [
+    [
+      [
+        -0.011269527487456799
+      ],
+      [
+        0.09450814872980118
+      ],
+      [
+        0.41192036867141724
+      ],
+      [
+        -0.4337604343891144
+      ],
+      [
+        0.36763104796409607
+      ],
+      [
+        0.15928244590759277
+      ],
+      [
+        -0.017584554851055145
+      ],
+      [
+        -0.3090042173862457
+      ],
+      [
+        -0.1329294592142105
+      ],
+      [
+        -0.24884238839149475
+      ],
+      [
+        -0.2586250603199005
+      ],
+      [
+        -0.044526632875204086
+      ],
+      [
+        0.19514690339565277
+      ],
+      [
+        -0.36579522490501404
+      ],
+      [
+        -0.48313793540000916
+      ],
+      [
+        -0.242815762758255
+      ]
+    ],
+    [
+      -0.009768634103238583
+    ]
+  ],
+  "one_update_sat": 0.576659083366394,
+  "timing": {
+    "first_training_step_s": 0.46943224407732487,
+    "warmup_steps": 2,
+    "warm_training_s": 8.942878759931773,
+    "warm_step_ms": 447.14393799658865,
+    "synchronization": "updated variable reductions and output .numpy()"
+  },
+  "final_parameters": [
+    [
+      [
+        -0.011261953972280025
+      ],
+      [
+        0.08952712267637253
+      ],
+      [
+        0.3796146512031555
+      ],
+      [
+        -0.40436527132987976
+      ],
+      [
+        0.34140729904174805
+      ],
+      [
+        0.14314714074134827
+      ],
+      [
+        -0.01750851608812809
+      ],
+      [
+        -0.28553295135498047
+      ],
+      [
+        -0.15914851427078247
+      ],
+      [
+        -0.2991785407066345
+      ],
+      [
+        -0.31182804703712463
+      ],
+      [
+        -0.055529989302158356
+      ],
+      [
+        0.2381286472082138
+      ],
+      [
+        -0.4479743540287018
+      ],
+      [
+        -0.5823958516120911
+      ],
+      [
+        -0.297235369682312
+      ]
+    ],
+    [
+      0.13328437507152557
+    ]
+  ],
+  "final_sat": 0.6307482719421387,
+  "pre_update_sats": [
+    0.5733582377433777,
+    0.576659083366394,
+    0.5799142122268677,
+    0.5831234455108643,
+    0.5862865447998047,
+    0.5894032716751099,
+    0.5924738645553589,
+    0.5954980850219727,
+    0.5984762907028198,
+    0.6014086008071899,
+    0.6042952537536621,
+    0.6071367263793945,
+    0.6099331974983215,
+    0.6126852035522461,
+    0.6153932809829712,
+    0.6180578470230103,
+    0.620679497718811,
+    0.6232587099075317,
+    0.6257961988449097,
+    0.6282925009727478
+  ],
+  "memory": {},
+  "wall_s": 14.045358288101852
+}

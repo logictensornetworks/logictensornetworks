@@ -1,0 +1,168 @@
+{
+  "initial_parameters_identical": true,
+  "finite_differences": {
+    "passed": true,
+    "domain_shape": [
+      9,
+      7
+    ],
+    "central_difference_step": 1e-05,
+    "weight_max_abs_error": 4.740580150652818e-11,
+    "bias_abs_error": 7.808476087944882e-12
+  },
+  "reference_chunking_max_gradient_difference": 8.326672684688674e-17,
+  "reference_sat": 0.573358290110523,
+  "reference_weight": [
+    -6.464817352014275e-05,
+    0.005312918967813161,
+    0.035196998908512,
+    -0.03214889649361138,
+    0.02856465282378786,
+    0.01798362720523238,
+    -0.0001994754105556156,
+    -0.025794890272138608,
+    0.031026959215994753,
+    0.05853635929506043,
+    0.062405240489185325,
+    0.01178498812737798,
+    -0.04950476969806772,
+    0.0936103997759659,
+    0.11436300760287617,
+    0.06280060682496272
+  ],
+  "reference_bias": [
+    -0.15962192108738887
+  ],
+  "runs": [
+    {
+      "target": "torch-cpu",
+      "repeat": 0,
+      "gradient_coordinate14": 0.11437787115573883,
+      "gradient_coordinate14_reference": 0.11436300760287617,
+      "gradient_coordinate14_signed_error": 1.4863552862662277e-05,
+      "gradient_coordinate14_relative_error": 0.00012996818791506204,
+      "initial_gradient_max_abs_error": 1.4863552862662277e-05,
+      "initial_gradient_failing_coordinates": [],
+      "initial_gradient_bias_abs_error": 3.074522136881086e-09,
+      "initial_sat_abs_error": 7.2374994886104105e-09,
+      "final_sat": 0.6307500600814819,
+      "final_sat_reference_at_saved_parameters": 0.63075009218385,
+      "final_sat_abs_error_at_saved_parameters": 3.2102368097142175e-08
+    },
+    {
+      "target": "tensorflow-cpu",
+      "repeat": 1,
+      "gradient_coordinate14": 0.11440320312976837,
+      "gradient_coordinate14_reference": 0.11436300760287617,
+      "gradient_coordinate14_signed_error": 4.019552689220329e-05,
+      "gradient_coordinate14_relative_error": 0.00035147315320511384,
+      "initial_gradient_max_abs_error": 4.019552689220329e-05,
+      "initial_gradient_failing_coordinates": [
+        [
+          14,
+          0
+        ]
+      ],
+      "initial_gradient_bias_abs_error": 2.6727800250814227e-08,
+      "initial_sat_abs_error": 5.2367145286780215e-08,
+      "final_sat": 0.6307543516159058,
+      "final_sat_reference_at_saved_parameters": 0.6307543838448766,
+      "final_sat_abs_error_at_saved_parameters": 3.222897082544307e-08
+    },
+    {
+      "target": "torch-cuda",
+      "repeat": 0,
+      "gradient_coordinate14": 0.11436302214860916,
+      "gradient_coordinate14_reference": 0.11436300760287617,
+      "gradient_coordinate14_signed_error": 1.454573299308759e-08,
+      "gradient_coordinate14_relative_error": 1.2718914356989833e-07,
+      "initial_gradient_max_abs_error": 1.9743850027120757e-08,
+      "initial_gradient_failing_coordinates": [],
+      "initial_gradient_bias_abs_error": 3.074522136881086e-09,
+      "initial_sat_abs_error": 7.2374994886104105e-09,
+      "final_sat": 0.6307482719421387,
+      "final_sat_reference_at_saved_parameters": 0.6307482541353167,
+      "final_sat_abs_error_at_saved_parameters": 1.7806822016908086e-08
+    },
+    {
+      "target": "torch-cpu",
+      "repeat": 1,
+      "gradient_coordinate14": 0.11437787115573883,
+      "gradient_coordinate14_reference": 0.11436300760287617,
+      "gradient_coordinate14_signed_error": 1.4863552862662277e-05,
+      "gradient_coordinate14_relative_error": 0.00012996818791506204,
+      "initial_gradient_max_abs_error": 1.4863552862662277e-05,
+      "initial_gradient_failing_coordinates": [],
+      "initial_gradient_bias_abs_error": 3.074522136881086e-09,
+      "initial_sat_abs_error": 7.2374994886104105e-09,
+      "final_sat": 0.6307500600814819,
+      "final_sat_reference_at_saved_parameters": 0.63075009218385,
+      "final_sat_abs_error_at_saved_parameters": 3.2102368097142175e-08
+    },
+    {
+      "target": "tensorflow-cuda-strict",
+      "repeat": 0,
+      "gradient_coordinate14": 0.11436302214860916,
+      "gradient_coordinate14_reference": 0.11436300760287617,
+      "gradient_coordinate14_signed_error": 1.454573299308759e-08,
+      "gradient_coordinate14_relative_error": 1.2718914356989833e-07,
+      "initial_gradient_max_abs_error": 1.454573299308759e-08,
+      "initial_gradient_failing_coordinates": [],
+      "initial_gradient_bias_abs_error": 3.074522136881086e-09,
+      "initial_sat_abs_error": 7.2374994886104105e-09,
+      "final_sat": 0.6307482123374939,
+      "final_sat_reference_at_saved_parameters": 0.6307482527422388,
+      "final_sat_abs_error_at_saved_parameters": 4.040474488320456e-08
+    },
+    {
+      "target": "tensorflow-cuda-strict",
+      "repeat": 1,
+      "gradient_coordinate14": 0.11436302214860916,
+      "gradient_coordinate14_reference": 0.11436300760287617,
+      "gradient_coordinate14_signed_error": 1.454573299308759e-08,
+      "gradient_coordinate14_relative_error": 1.2718914356989833e-07,
+      "initial_gradient_max_abs_error": 1.454573299308759e-08,
+      "initial_gradient_failing_coordinates": [],
+      "initial_gradient_bias_abs_error": 3.074522136881086e-09,
+      "initial_sat_abs_error": 7.2374994886104105e-09,
+      "final_sat": 0.6307482123374939,
+      "final_sat_reference_at_saved_parameters": 0.6307482527422388,
+      "final_sat_abs_error_at_saved_parameters": 4.040474488320456e-08
+    },
+    {
+      "target": "tensorflow-cpu",
+      "repeat": 0,
+      "gradient_coordinate14": 0.11440320312976837,
+      "gradient_coordinate14_reference": 0.11436300760287617,
+      "gradient_coordinate14_signed_error": 4.019552689220329e-05,
+      "gradient_coordinate14_relative_error": 0.00035147315320511384,
+      "initial_gradient_max_abs_error": 4.019552689220329e-05,
+      "initial_gradient_failing_coordinates": [
+        [
+          14,
+          0
+        ]
+      ],
+      "initial_gradient_bias_abs_error": 2.6727800250814227e-08,
+      "initial_sat_abs_error": 5.2367145286780215e-08,
+      "final_sat": 0.6307543516159058,
+      "final_sat_reference_at_saved_parameters": 0.6307543838448766,
+      "final_sat_abs_error_at_saved_parameters": 3.222897082544307e-08
+    },
+    {
+      "target": "torch-cuda",
+      "repeat": 1,
+      "gradient_coordinate14": 0.11436302214860916,
+      "gradient_coordinate14_reference": 0.11436300760287617,
+      "gradient_coordinate14_signed_error": 1.454573299308759e-08,
+      "gradient_coordinate14_relative_error": 1.2718914356989833e-07,
+      "initial_gradient_max_abs_error": 1.9743850027120757e-08,
+      "initial_gradient_failing_coordinates": [],
+      "initial_gradient_bias_abs_error": 3.074522136881086e-09,
+      "initial_sat_abs_error": 7.2374994886104105e-09,
+      "final_sat": 0.6307482719421387,
+      "final_sat_reference_at_saved_parameters": 0.6307482541353167,
+      "final_sat_abs_error_at_saved_parameters": 1.7806822016908086e-08
+    }
+  ]
+}
