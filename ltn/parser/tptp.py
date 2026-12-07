@@ -1,4 +1,4 @@
-"""Reads TPTP problems in the FOF and CNF languages. The grammar is in tptp.lark.
+"""Reads TPTP FOF, CNF and a monomorphic TFF subset. The grammar is in tptp.lark.
 
 `parse` reads text, and `parse_file` reads a file together with the files it includes.
 """
@@ -25,19 +25,22 @@ from ltn.parser.tree import (
     Atom,
     BinOp,
     Chain,
+    Distinct,
     Fn,
     Not,
     Problem,
     Quant,
     Refused,
+    Signature,
     Statement,
     Truth,
+    TypeDecl,
     Var,
     free_vars,
 )
 
 # The grammar lists `unknown` as a role, but calls it an error situation.
-UNSUPPORTED_ROLES = ("type", "interpretation", "logic", "unknown")
+UNSUPPORTED_ROLES = ("interpretation", "logic", "unknown")
 
 _NONASSOC_CONNECTIVES = {
     "=>": lambda left, right: BinOp("=>", left, right),
@@ -67,6 +70,8 @@ class _SyntaxTree(lark.Transformer):
         return list(items)
 
     def fof_annotated(self, name, role, formula, *annotations) -> Statement:
+        if role == "type":
+            raise NotImplementedError("The type role requires a tff declaration.")
         free = free_vars(formula)
         if free:
             raise SyntaxError(
@@ -75,10 +80,19 @@ class _SyntaxTree(lark.Transformer):
         return Statement(name, role, formula)
 
     def cnf_annotated(self, name, role, formula, *annotations) -> Statement:
+        if role == "type":
+            raise NotImplementedError("The type role requires a tff declaration.")
         free = free_vars(formula)
         if free:  # the variables of a clause are implicitly universally quantified
             formula = Quant("!", tuple(free), formula)
         return Statement(name, role, formula)
+
+    def tff_annotated(self, name, role, formula, *annotations) -> Statement:
+        if (role == "type") != isinstance(formula, TypeDecl):
+            raise SyntaxError("The type role requires a type declaration, and only that role does.")
+        if free_vars(formula):
+            raise SyntaxError(f"All variables of a tff formula must be quantified in {name}.")
+        return Statement(name, role, formula, language="tff")
 
     def include(self, keyword, file_name, names=None, space=None) -> Include:
         if space is not None:
@@ -94,7 +108,8 @@ class _SyntaxTree(lark.Transformer):
 
     def unsupported_language(self, language):
         raise NotImplementedError(
-            f"{language}(...) at line {language.line} is not supported, only fof(...) and cnf(...)."
+            f"{language}(...) at line {language.line} is not supported; "
+            "use fof, cnf or monomorphic tff."
         )
 
     def unsupported_formula_data(self, language):
@@ -104,7 +119,7 @@ class _SyntaxTree(lark.Transformer):
         )
 
     def formula_role(self, word, *subrole) -> str:
-        if word not in AXIOM_ROLES + CONJECTURE_ROLES + UNSUPPORTED_ROLES:
+        if word not in AXIOM_ROLES + CONJECTURE_ROLES + UNSUPPORTED_ROLES + ("type",):
             raise SyntaxError(f"Expected a formula role at line {word.line}, got {str(word)!r}.")
         if subrole or word in UNSUPPORTED_ROLES:
             raise NotImplementedError(f"Role {word} at line {word.line} is not supported.")
@@ -135,6 +150,59 @@ class _SyntaxTree(lark.Transformer):
 
     def fof_variable_list(self, *variables) -> tuple:
         return tuple(str(variable) for variable in variables)
+
+    def tff_quantified_formula(self, quantifier, variables, body) -> Quant:
+        names, sorts = zip(*variables, strict=True)
+        return Quant(str(quantifier), tuple(names), body, tuple(sorts))
+
+    def tff_variable_list(self, *variables) -> tuple:
+        return variables
+
+    def tff_variable(self, variable, sort="$i") -> tuple[str, str]:
+        return str(variable), sort
+
+    def atomic_type(self, word) -> str:
+        return {"$iType": "$i", "$oType": "$o"}.get(str(word), str(word))
+
+    def tff_mapping_type(self, arguments, result) -> Signature:
+        args = arguments if isinstance(arguments, tuple) else (arguments,)
+        return Signature(args, result)
+
+    def tff_xprod_type(self, first, *rest) -> tuple[str, ...]:
+        return (first if isinstance(first, tuple) else (first,)) + rest
+
+    def type_declaration(self, name, signature) -> TypeDecl:
+        if str(name).startswith("$"):
+            raise NotImplementedError(
+                f"Declaring defined or system symbol {name} is not supported."
+            )
+        if isinstance(signature, str):
+            signature = Signature((), signature)
+        return TypeDecl(name, signature)
+
+    def tff_distinct(self, *args) -> Distinct:
+        return Distinct(args)
+
+    def unsupported_txf_functor(self, word):
+        raise NotImplementedError(f"The extended typed construct {word} is not supported.")
+
+    def unsupported_boolean_argument(self, *parts):
+        raise NotImplementedError("Formulas used as terms are not supported.")
+
+    def unsupported_boolean_argument_operator(self, word):
+        raise NotImplementedError(f"Formulas used as terms ({word}) are not supported.")
+
+    def unsupported_type_quantifier(self, word):
+        raise NotImplementedError(f"Polymorphic quantification {word} is not supported.")
+
+    def unsupported_tuple_start(self):
+        raise NotImplementedError("Tuple types are not supported.")
+
+    def unsupported_type_variable(self, word):
+        raise NotImplementedError(f"The polymorphic type variable {word} is not supported.")
+
+    def unsupported_type_application(self, *parts):
+        raise NotImplementedError("Parameterized types are not supported.")
 
     def fof_plain_atomic_formula(self, term: Fn) -> Atom:
         return Atom(term.name, term.args)
@@ -171,6 +239,11 @@ class _SyntaxTree(lark.Transformer):
         error = f"Symbols such as {word} at line {word.line} are not supported."
         return Refused(NotImplementedError(error))
 
+    def tff_unsupported_term(self, word, *args) -> Refused:
+        if word in ("$true", "$false"):
+            return Refused(NotImplementedError("Formulas used as terms are not supported."))
+        return self.fof_unsupported_term(word, *args)
+
     def fof_sequent(self, *parts) -> Refused:
         return Refused(NotImplementedError("Sequents are not supported."))
 
@@ -179,7 +252,7 @@ _parser = lark.Lark.open(
     "tptp.lark",
     rel_to=__file__,
     parser="lalr",
-    start=["tptp_file", "fof_logic_formula"],
+    start=["tptp_file", "fof_logic_formula", "tff_logic_formula"],
     transformer=_SyntaxTree(),
 )
 _NUMBER = re.compile(_parser.get_terminal("NUMBER").pattern.to_regexp())
@@ -239,7 +312,7 @@ def parse(text: str) -> Problem:
                 f"include(...) at line {item.line} needs the file it names: "
                 f"read the problem with tptp.parse_file."
             )
-    return _guarded(lambda: Problem(items, parse_formula, interpret_constant=_value))
+    return _guarded(lambda: _problem(items))
 
 
 def parse_file(path, root=None) -> Problem:
@@ -251,7 +324,61 @@ def parse_file(path, root=None) -> Problem:
     if root is None:
         root = os.environ.get("TPTP")
     statements = _guarded(lambda: _statements(pathlib.Path(path).resolve(), root, {}, ()))
-    return _guarded(lambda: Problem(statements, parse_formula, interpret_constant=_value))
+    return _guarded(lambda: _problem(statements))
+
+
+class _TFFProblem(Problem):
+    """TPTP defaults and exclusions, applied before the shared monomorphic type checks."""
+
+    def _check_sort(self, sort: str) -> None:
+        if sort in ("$int", "$rat", "$real"):
+            raise NotImplementedError(f"The numeric type {sort} is not supported.")
+        super()._check_sort(sort)
+
+    def _prepare_formula(self, formula: object, signatures: dict[str, Signature]) -> object:
+        def prepare(f):
+            if isinstance(f, (Fn, Atom)):
+                name = f.name if isinstance(f, Fn) else f.pred
+                if isinstance(f, Fn) and not f.args:
+                    value = f.value if f.value is not None else _value(name)
+                    if value is not None:
+                        if isinstance(value, tuple) and value[0] == "number":
+                            raise NotImplementedError("Numeric literals in TFF are not supported.")
+                        # Interpreted objects have TPTP's individual type, even in supplied ASTs.
+                        literal_type = Signature((), "$i")
+                        if signatures.setdefault(name, literal_type) != literal_type:
+                            raise SyntaxError(f"The literal {name} must have type $i.")
+                if not (isinstance(f, Atom) and f.pred == "="):
+                    result = "$i" if isinstance(f, Fn) else "$o"
+                    signatures.setdefault(name, Signature(("$i",) * len(f.args), result))
+                return dataclasses.replace(f, args=tuple(prepare(arg) for arg in f.args))
+            if isinstance(f, Distinct):
+                return Distinct(tuple(prepare(arg) for arg in f.args))
+            if isinstance(f, Quant):
+                return Quant(f.kind, f.vars, prepare(f.body), f.sorts or ("$i",) * len(f.vars))
+            if isinstance(f, Not):
+                return Not(prepare(f.arg))
+            if isinstance(f, BinOp):
+                return BinOp(f.op, prepare(f.left), prepare(f.right))
+            if isinstance(f, Chain):
+                return Chain(f.op, tuple(prepare(arg) for arg in f.args))
+            return f
+
+        return prepare(formula)
+
+
+def _problem(statements: list[Statement]) -> Problem:
+    if any(statement.language == "tff" for statement in statements):
+        problem = _TFFProblem(statements, parse_formula, interpret_constant=_value, typed=True)
+
+        def typed_query(text: str):
+            formula = _guarded(lambda: _read(text, "tff_logic_formula"))
+            formula = _guarded(lambda: problem.prepare_formula(formula))
+            return _guarded(lambda: _interpret_query_equalities(formula))
+
+        problem.parse_formula = typed_query
+        return problem
+    return Problem(statements, parse_formula, interpret_constant=_value)
 
 
 def _statements(path: pathlib.Path, root, cache: dict, including: tuple) -> list[Statement]:
@@ -266,7 +393,7 @@ def _statements(path: pathlib.Path, root, cache: dict, including: tuple) -> list
     statements = []
     for item in cache[path]:
         if isinstance(item, Statement):
-            statements.append(item)
+            statements.append(dataclasses.replace(item, source=str(path)))
             continue
         included = _statements(_find(item, path, root), root, cache, (*including, path))
         if item.names is not None:
@@ -314,7 +441,9 @@ def _interpret_query_equalities(formula: object) -> object:
     elif isinstance(formula, Chain):
         return Chain(formula.op, tuple(_interpret_query_equalities(arg) for arg in formula.args))
     elif isinstance(formula, Quant):
-        return Quant(formula.kind, formula.vars, _interpret_query_equalities(formula.body))
+        return Quant(
+            formula.kind, formula.vars, _interpret_query_equalities(formula.body), formula.sorts
+        )
     return formula
 
 

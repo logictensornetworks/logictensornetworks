@@ -67,10 +67,15 @@ class Grounding:
     individuals in `domain` and, with `herbrand_depth` > 0, over the functions applied to them up
     to that depth. Every part of it can be replaced before training.
 
+    For typed problems, `domains` maps each sort to a sequence of constant names or LTN terms
+    without free variables. Defaults contain the declared constants of that sort; `domain`
+    supplies the default $i individuals. Trainable constants supplied directly in `domains` are
+    optimized too.
+
     Constants that the problem interprets as themselves, such as TPTP's numbers and distinct
-    objects, are one individual if their values are equal, so they share a grounding. An equation
-    between two of them is true or false according to their values, and `sat` includes the
-    implicit axiom that different values are unequal."""
+    objects, share a grounding when their values and sorts are equal. An equation between two
+    of them is true or false according to their values, and `sat` includes the implicit axiom
+    that different values within each sort are unequal."""
 
     def __init__(
         self,
@@ -78,6 +83,8 @@ class Grounding:
         embedding_size: int = 8,
         extra_individuals: int = 0,
         herbrand_depth: int = 0,
+        *,
+        domains: dict[str, list[str | ltn.core.Term]] | None = None,
     ) -> None:
         self.problem = problem
         self.herbrand_depth = herbrand_depth
@@ -85,15 +92,26 @@ class Grounding:
         names = [f for f, arity in problem.functions.items() if arity == 0]
         names += [f"_individual{i}" for i in range(extra_individuals)]
         self.constants, self.domain, by_value = {}, [], {}
+        self.domains: dict[str, list[str | ltn.core.Term]] = {
+            sort: [] for sort in sorted(problem.types) if sort != "$i"
+        }
         for name in names:
             value = problem.values.get(name)
-            if value in by_value:  # an equal value is the same individual
-                self.constants[name] = by_value[value]
+            sort = self._constant_sort(name)
+            key = sort, value
+            if key in by_value:  # equal values in one sort are the same individual
+                self.constants[name] = by_value[key]
                 continue
             self.constants[name] = ltn.Constant(tf.random.uniform([d]), trainable=True)
-            self.domain.append(name)
+            if sort == "$i":
+                self.domain.append(name)
+            else:
+                self.domains[sort].append(name)
             if value is not None:
-                by_value[value] = self.constants[name]
+                by_value[key] = self.constants[name]
+        if domains is not None:
+            self.domains.update({sort: list(values) for sort, values in domains.items()})
+        self._check_domains()
         self.functions = {
             f: ltn.Function.MLP([d] * n, d) for f, n in problem.functions.items() if n > 0
         }
@@ -126,6 +144,13 @@ class Grounding:
             c.tensor for c in self.constants.values() if getattr(c.tensor, "trainable", False)
         ]
         params += [
+            individual.tensor
+            for domain in self.domains.values()
+            for individual in domain
+            if isinstance(individual, ltn.core.Term)
+            and getattr(individual.tensor, "trainable", False)
+        ]
+        params += [
             p.tensor for p in self.propositions.values() if getattr(p.tensor, "trainable", False)
         ]
         for symbol in itertools.chain(self.functions.values(), self.predicates.values()):
@@ -134,11 +159,15 @@ class Grounding:
         # constants with equal values share one grounding, so a parameter can come twice
         return list({id(param): param for param in params}.values())
 
-    def individuals(self, *, training: bool = False) -> list[ltn.core.Term]:
-        """The individuals that variables range over. Call it inside the tape when training:
+    def individuals(self, *, sort: str = "$i", training: bool = False) -> list[ltn.core.Term]:
+        """The individuals of `sort`, including bounded function terms. Call inside the tape:
         they depend on the trainable constants and functions. Added functions need an arity in
-        `problem.functions` for Herbrand expansion."""
+        `problem.functions` for untyped expansion, or a signature for typed expansion."""
         self._check_value_aliases()
+        if self.problem.typed or self.domains:
+            return self._domain_builder(training)(sort)
+        if sort != "$i":
+            raise ValueError(f"Unknown domain sort {sort}.")
         terms = {}
         for name in self.domain:
             if name not in self.constants:
@@ -158,6 +187,84 @@ class Grounding:
             terms.update(new)
         return list(terms.values())
 
+    def _check_domains(self) -> None:
+        for sort in self.domains:
+            if sort not in self.problem.types:
+                raise ValueError(f"Unknown domain sort {sort}.")
+
+    def _domain_builder(self, training: bool) -> Callable[[str], list[ltn.core.Term]]:
+        """Cache each needed type and depth within one evaluation, preserving its gradients."""
+        cache = {}
+        evaluated = {}
+
+        def apply(sort, term, function, inputs, args):
+            if (sort, term) not in evaluated:
+                evaluated[sort, term] = self._apply(
+                    function,
+                    [domain[arg]() for domain, arg in zip(inputs, args, strict=True)],
+                    training,
+                )
+            return evaluated[sort, term]
+
+        def terms(sort: str, depth: int) -> dict:
+            if sort not in self.problem.types:
+                raise ValueError(f"Unknown domain sort {sort}.")
+            if (sort, depth) in cache:
+                return cache[sort, depth]
+            if depth == 0:
+                values = self.domains.get(sort, self.domain if sort == "$i" else [])
+                result = {}
+                for index, individual in enumerate(values):
+                    if isinstance(individual, str):
+                        if individual not in self.constants:
+                            raise ValueError(
+                                f"The domain constant {individual} has no grounding in constants."
+                            )
+                        signature = self.problem.signatures.get(individual)
+                        actual_sort = signature.result if signature is not None else "$i"
+                        if actual_sort != sort or (signature is not None and signature.args):
+                            raise ValueError(
+                                f"Domain {sort} needs constants of that type; "
+                                f"{individual} has type {actual_sort}."
+                            )
+                        individual = self.constants[individual]
+                    if not isinstance(individual, ltn.core.Term) or individual.free_vars:
+                        raise ValueError(
+                            f"Domain {sort} must contain terms without free variables."
+                        )
+                    # A domain is a sequence: repeated individuals keep their weight.
+                    result["individual", sort, index] = lambda value=individual: value
+            else:
+                result = dict(terms(sort, depth - 1))
+                for name, function in self.functions.items():
+                    signature = self.problem.signatures.get(name)
+                    if signature is None:
+                        if self.problem.typed:
+                            raise ValueError(
+                                f"Function {name} needs a type signature for Herbrand expansion."
+                            )
+                        if name not in self.problem.functions:
+                            raise ValueError(f"The function {name} has no declared arity.")
+                        argument_sorts = ("$i",) * self.problem.functions[name]
+                        result_sort = "$i"
+                    else:
+                        argument_sorts, result_sort = signature.args, signature.result
+                    if result_sort != sort:
+                        continue
+                    inputs = [terms(arg_sort, depth - 1) for arg_sort in argument_sorts]
+                    for args in itertools.product(*(list(domain) for domain in inputs)):
+                        term = Fn(name, args)
+                        if term not in result:
+                            # Plan terms before running models: an empty Cartesian input must
+                            # not evaluate unrelated generated arguments, in either order.
+                            result[term] = functools.partial(
+                                apply, sort, term, function, inputs, args
+                            )
+            cache[sort, depth] = result
+            return result
+
+        return lambda sort: [value() for value in terms(sort, max(0, self.herbrand_depth)).values()]
+
     def evaluate(
         self,
         formula,
@@ -168,7 +275,8 @@ class Grounding:
     ) -> ltn.core.Formula:
         """Builds the LTN formula, using inference mode unless `training=True`.
 
-        Call it inside the tape when training.
+        Call it inside the tape when training. `individuals` overrides only the $i domain for
+        this evaluation; other typed domains come from `domains`.
         """
         self._check_value_aliases()
         return self._evaluate(
@@ -180,11 +288,24 @@ class Grounding:
         individuals: list[ltn.core.Term] | None,
         tape: tf.GradientTape | None,
         training: bool,
-    ) -> Callable[[str], ltn.Variable]:
+    ) -> Callable[..., ltn.Variable]:
         """Build the domain once, inside the current tape, only if a variable needs it."""
 
-        def make_variable(name: str) -> ltn.Variable:
+        build_domain = self._domain_builder(training)
+        typed_individuals = {}
+
+        def make_variable(name: str, sort: str = "$i") -> ltn.Variable:
             nonlocal individuals
+            if self.problem.typed or self.domains:
+                if sort not in typed_individuals:
+                    typed_individuals[sort] = (
+                        individuals
+                        if sort == "$i" and individuals is not None
+                        else build_domain(sort)
+                    )
+                if not typed_individuals[sort]:
+                    raise ValueError(f"Domain {sort} has no individuals for variable {name}.")
+                return self._variable(name, typed_individuals[sort], tape)
             if individuals is None:
                 individuals = self.individuals(training=training)
             return self._variable(name, individuals, tape)
@@ -192,11 +313,13 @@ class Grounding:
         return make_variable
 
     def _evaluate(
-        self, formula, make_variable: Callable[[str], ltn.Variable], training: bool
+        self, formula, make_variable: Callable[..., ltn.Variable], training: bool
     ) -> ltn.core.Formula:
         if isinstance(formula, str):
             formula = self.problem.parse_formula(formula)
         try:
+            if self.problem.typed:
+                formula = self.problem.prepare_formula(formula)
             return self._eval(formula, {}, make_variable, training)
         except RecursionError:
             raise NotImplementedError(
@@ -218,7 +341,11 @@ class Grounding:
         if statements is None:
             statements = self.problem.with_role(*AXIOM_ROLES)
         make_variable = self._variable_factory(None, tape, training)
-        formulas = [self._evaluate(s.formula, make_variable, training) for s in statements]
+        formulas = [
+            self._evaluate(s.formula, make_variable, training)
+            for s in statements
+            if s.role != "type"
+        ]
         distinct = self._distinct_values(training=training)
         if distinct is not None:
             formulas.append(distinct)
@@ -267,6 +394,7 @@ class Grounding:
             return float(self.sat(statements))
         if statements is None:
             statements = self.problem.with_role(*AXIOM_ROLES)
+        statements = [statement for statement in statements if statement.role != "type"]
         kept_step, kept_optimizer, kept_statements = getattr(self, "_kept_step", (None, None, None))
         key = tuple(statements)
         if reuse_graph and key == kept_statements:
@@ -333,8 +461,13 @@ class Grounding:
             step()
         return float(self.sat()), float(self.evaluate(formula).tensor)
 
+    def _constant_sort(self, name: str) -> str:
+        signature = self.problem.signatures.get(name)
+        return signature.result if signature is not None else "$i"
+
     def _check_value_aliases(self) -> None:
         """Reject replacements or added names that split one interpreted value's grounding."""
+        self._check_domains()
         by_value = {}
         for name, constant in self.constants.items():
             if name in self.problem.values:
@@ -345,8 +478,9 @@ class Grounding:
                     continue
             else:
                 continue
-            if value in by_value:
-                other_name, other_constant = by_value[value]
+            key = self._constant_sort(name), value
+            if key in by_value:
+                other_name, other_constant = by_value[key]
                 if constant is not other_constant:
                     raise ValueError(
                         f"The constants {other_name} and {name} have the same interpreted value "
@@ -354,29 +488,34 @@ class Grounding:
                         "or update their shared tensor with assign()."
                     )
             else:
-                by_value[value] = name, constant
+                by_value[key] = name, constant
 
     def _distinct_values(self, *, training: bool = False) -> ltn.core.Formula | None:
-        """The implicit axiom that different values are unequal, as one formula: for every pair of
-        individuals with different values, they are not equal. None if there are fewer than two."""
-        names, seen = [], set()
+        """Different values within each sort are unequal, aggregated over all such pairs."""
+        by_sort, seen = {}, set()
         for name, value in self.problem.values.items():
-            if value not in seen:  # one name for each value, the one that has the grounding
-                seen.add(value)
-                names.append(name)
-        if len(names) < 2:
+            sort = self._constant_sort(name)
+            key = sort, value
+            if key not in seen:  # one name for each value within its sort
+                seen.add(key)
+                by_sort.setdefault(sort, []).append(name)
+        groups = [names for names in by_sort.values() if len(names) > 1]
+        if not groups:
             return None
         self._check(self.predicates, {"=": 2}, "=", 2, "predicate")
-        for name in names:
-            self._check(self.constants, self.problem.functions, name, 0, "constant")
-        k = len(names)
-        values = tf.stack([self.constants[name].tensor for name in names])
-        # Excluded self-pairs can have undefined gradients in custom equality or negation.
-        pairs = tf.where(tf.logical_not(tf.eye(k, dtype=tf.bool)))
-        left = ltn.Variable("DistinctLeft", tf.gather(values, pairs[:, 0]))
-        right = ltn.Variable("DistinctRight", tf.gather(values, pairs[:, 1]))
-        equal = self.predicates["="](ltn.diag(left, right), training=training)
-        unequal = self.Not(equal).tensor
+        inequalities = []
+        for names in groups:
+            for name in names:
+                self._check(self.constants, self.problem.functions, name, 0, "constant")
+            k = len(names)
+            values = tf.stack([self.constants[name].tensor for name in names])
+            # Excluded self-pairs can have undefined gradients in custom equality or negation.
+            pairs = tf.where(tf.logical_not(tf.eye(k, dtype=tf.bool)))
+            left = ltn.Variable("DistinctLeft", tf.gather(values, pairs[:, 0]))
+            right = ltn.Variable("DistinctRight", tf.gather(values, pairs[:, 1]))
+            equal = self.predicates["="](ltn.diag(left, right), training=training)
+            inequalities.append(self.Not(equal).tensor)
+        unequal = inequalities[0] if len(inequalities) == 1 else tf.concat(inequalities, axis=0)
         return ltn.core.Formula(self.quantifiers["!"].aggreg_op(unequal, axis=0), [])
 
     def _variable(
@@ -436,7 +575,12 @@ class Grounding:
                         )
                         values = itertools.chain(values, added)
                     name = next(
-                        (alias for alias, value in values if value == f.value),
+                        (
+                            alias
+                            for alias, value in values
+                            if value == f.value
+                            and self._constant_sort(alias) == self._constant_sort(name)
+                        ),
                         name,
                     )
                 self._check(self.constants, self.problem.functions, name, 0, "constant")
@@ -471,7 +615,20 @@ class Grounding:
             return functools.reduce(self.connectives[f.op], [recurse(a) for a in f.args])
         if isinstance(f, Quant):
             free = set(free_vars(f.body))
-            bound = {name: make_variable(name) for name in f.vars if name in free}
+            if self.problem.typed:
+                bound = {}
+                labels = {variable.label for variable in env.values()}
+                for name, sort in zip(f.vars, f.sorts, strict=True):
+                    if name not in free:
+                        continue
+                    label, suffix = name, 0
+                    while label in labels:
+                        suffix += 1
+                        label = f"{name}_{suffix}"
+                    labels.add(label)
+                    bound[name] = make_variable(label, sort)
+            else:
+                bound = {name: make_variable(name) for name in f.vars if name in free}
             body = self._eval(f.body, {**env, **bound}, make_variable, training)
             # LTN rejects a quantifier over a variable that the body doesn't use
             used = [v for v in bound.values() if v.label in body.free_vars]
