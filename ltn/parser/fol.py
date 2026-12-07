@@ -9,6 +9,8 @@ See README.md in this folder for the syntax and how to ground it.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 try:
     import lark
 except ImportError as error:
@@ -37,11 +39,13 @@ binding: NAME ("," NAME)* ":" NAME
 
 ?iff: implies | implies "<->" implies -> iff
 ?implies: disjunction | disjunction "->" implies -> implies
-?disjunction: conjunction | conjunction ("or" conjunction)+ -> disjunction
-?conjunction: unary | unary ("and" unary)+ -> conjunction
+?disjunction: conjunction | conjunction (_OR conjunction)+ -> disjunction
+?conjunction: unary | unary (_AND unary)+ -> conjunction
 ?unary: "not" unary -> negation | atom | "(" formula ")" | quantified
 atom: NAME ("(" NAME ("," NAME)* ")")?
 
+_OR: /or(?![A-Za-z0-9_])/
+_AND: /and(?![A-Za-z0-9_])/
 NAME: /[A-Za-z_][A-Za-z0-9_]*/
 %ignore /[ \t]+/
 """
@@ -112,24 +116,30 @@ class _FOLProblem(Problem):
 
     def __post_init__(self) -> None:
         for statement in self.statements:
-            self.types.update(_domains(statement.formula))
+            for quantifier in _quantifiers(statement.formula):
+                self.types.update(quantifier.sorts)
         super().__post_init__()
 
     def _validate_formula(self, formula: object, signatures: dict[str, Signature]) -> None:
         if unbound := free_vars(formula):
             raise SyntaxError(f"Variable {unbound[0]} is not bound by a quantifier.")
-        for domain in _domains(formula):
-            if domain not in self.types:
-                raise SyntaxError(f"Unknown domain {domain}.")
+        for quantifier in _quantifiers(formula):
+            if len(set(quantifier.vars)) != len(quantifier.vars):
+                raise SyntaxError("A quantifier cannot bind the same variable more than once.")
+            for domain in quantifier.sorts:
+                if domain not in self.types:
+                    raise SyntaxError(f"Unknown domain {domain}.")
 
 
-def _domains(f) -> set[str]:
+def _quantifiers(f: object) -> Iterator[Quant]:
     if isinstance(f, Quant):
-        return set(f.sorts) | _domains(f.body)
-    if isinstance(f, Not):
-        return _domains(f.arg)
-    if isinstance(f, BinOp):
-        return _domains(f.left) | _domains(f.right)
-    if isinstance(f, Chain):
-        return set().union(*map(_domains, f.args))
-    return set()
+        yield f
+        yield from _quantifiers(f.body)
+    elif isinstance(f, Not):
+        yield from _quantifiers(f.arg)
+    elif isinstance(f, BinOp):
+        yield from _quantifiers(f.left)
+        yield from _quantifiers(f.right)
+    elif isinstance(f, Chain):
+        for arg in f.args:
+            yield from _quantifiers(arg)

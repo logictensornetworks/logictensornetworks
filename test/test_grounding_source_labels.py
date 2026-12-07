@@ -114,7 +114,8 @@ class TestSourceVariableLabels(unittest.TestCase):
                 Statement("domain", "type", TypeDecl("Left", Signature((), "$tType"))),
                 Statement("predicate", "type", TypeDecl("good", Signature(("Left",), "$o"))),
                 Statement("rule", "axiom", formula),
-            ]
+            ],
+            parse_formula=fol.parse_formula,
         )
         grounding = self.grounding(problem)
 

@@ -47,6 +47,8 @@ The syntax, from loosest to tightest binding:
 
 Parentheses group as usual. Text after `#` and blank lines are ignored. Every line is an axiom, so `sat()` and `train()` use all of them. The connectives and quantifiers are the `Grounding` defaults described below for TPTP, and can be replaced the same way.
 
+Keywords match whole words, so `android` and `orphan` are predicate names. Each variable may appear only once in a quantifier's bindings: `forall x: A, x: B. p(x)` raises a `SyntaxError`. A nested quantifier may reuse a variable name; its binding applies only inside that quantifier's body.
+
 There are no declarations. Domain names come from the quantifiers: pass their individuals with `Grounding(problem, domains={...})`, as lists of `ltn.Constant`s. As in native LTN, a domain only selects the individuals a variable ranges over, and a predicate can be applied to variables of any domain. So labelled subsets of the data can be domains of their own: `forall x: Positive. a(x)` and `forall x: Negative. not a(x)`. Predicates get a default MLP, like in TPTP; replace them in `grounding.predicates`. Queries given as text to `evaluate()` use the same syntax and must use the problem's domains.
 
 Every argument must be a quantified variable. A misspelled variable, as in `forall x: Person. smokes(xx)`, raises `SyntaxError: In line 1: Variable xx is not bound by a quantifier.` Constants, functions and equality are not supported; to state facts about particular individuals, put them in a domain of their own, e.g. `forall x: Smoker. smokes(x)` alongside `forall x: Person. smokes(x) -> cancer(x)`. Syntax errors name the line and column.

@@ -162,8 +162,12 @@ class TestGrounding(unittest.TestCase):
             "forall x: Sample, x: Target. matches(x, x)",
             "forall x: Sample. exists y: Sample, y: Target. matches(x, y)",
         ):
-            with self.subTest(query=query), self.assertRaises(SyntaxError):
-                self.grounding.evaluate(query)
+            for formula in (query, fol.parse_formula(query)):
+                with (
+                    self.subTest(query=query, text=isinstance(formula, str)),
+                    self.assertRaisesRegex(SyntaxError, "same variable more than once"),
+                ):
+                    self.grounding.evaluate(formula)
 
     def test_nested_shadowing_preserves_the_outer_binding(self) -> None:
         text = (
