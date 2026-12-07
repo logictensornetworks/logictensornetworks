@@ -680,10 +680,11 @@ def test_kept_graph_is_rebuilt_for_other_statements():
 
 
 def test_readme_example_runs(capsys):
-    """Runs the first example of ltn/parser/README.md as it is written there. The README says
-    that it prints a truth value close to 1."""
+    """Runs the first example of the TPTP section of ltn/parser/README.md as it is written there.
+    The README says that it prints a truth value close to 1."""
     readme = pathlib.Path(__file__).parent.parent / "ltn" / "parser" / "README.md"
-    example = readme.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
+    section = readme.read_text(encoding="utf-8").split("\n## TPTP\n")[1]
+    example = section.split("```python\n")[1].split("```")[0]
     tf.keras.utils.set_random_seed(0)
     exec(example, {})
     assert float(capsys.readouterr().out) > 0.99
