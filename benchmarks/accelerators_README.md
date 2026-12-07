@@ -5,6 +5,14 @@ files. This compares two LTN backends, TensorFlow and PyTorch, on two devices ea
 CPU and Apple GPU. PyTorch calls its Apple GPU device `mps`; it is not a third LTN
 backend. Each worker runs in a fresh process, with both frameworks executing eagerly.
 
+The second M5 Max smoke and standard runs, from clean revision `87cb52f`, passed
+**88/88 workers, 84/84 numerical comparisons and 20/20 behavior probes**. They
+used explicit TensorFlow **mixed CPU/GPU placement** and verified the
+scalar-placement fix on Torch MPS. The [Mac validation report](../reports/backend-mac-validation.md)
+contains the results, performance limits and complete raw evidence. This
+validates the tested configuration; it does not establish strict TensorFlow
+Metal kernel coverage or universal GPU speedups.
+
 The first M5 Max smoke run, from revision `3762b`, completed all 16 workers:
 11 passed and five failed. TensorFlow detected the Metal GPU, but strict placement
 encountered missing GPU kernels for `Elu`, `Any`, `Fill` and `FloorMod`. This does
@@ -12,11 +20,8 @@ not mean TensorFlow cannot use the GPU: some operations need CPU placement. All
 three PyTorch GPU training cases passed; maximum CPU/MPS differences were
 `2.98e-8` for initial gradients and `1.49e-8` for final parameters. Two Torch parser
 literal checks exposed a separate scalar-placement bug tracked in
-[#79](https://github.com/logictensornetworks/logictensornetworks/issues/79).
-
-The recommended retry uses explicit TensorFlow **mixed CPU/GPU placement** and
-checks the scalar-placement fix. Its success still requires another Mac run;
-local CPU and simulated-device tests do not establish GPU success.
+[#79](https://github.com/logictensornetworks/logictensornetworks/issues/79), which
+the second smoke run verifies as fixed.
 
 ## Retry an existing checkout
 
@@ -86,9 +91,10 @@ uv pip install --python .venv-mac-gpu/bin/python \
 
 The requirements pin TensorFlow 2.18.1, tensorflow-metal 1.2.0, PyTorch 2.15.0,
 NumPy 2.0.2 and Lark 1.3.1. These versions provide wheels compatible with native
-ARM64 Python 3.12; NumPy satisfies TensorFlow 2.18's requirement. The TensorFlow/Metal pair is a
-conservative diagnostic choice, **not a guarantee of M5 compatibility**. Do not
-replace it with the latest TensorFlow during this run.
+ARM64 Python 3.12; NumPy satisfies TensorFlow 2.18's requirement. The TensorFlow/Metal
+pair was validated on the M5 Max configuration in the report with mixed placement;
+that result is not a guarantee for other system or package versions. Do not replace
+it with the latest TensorFlow during a controlled reproduction.
 
 If installation fails, stop and send the failed command and its terminal output.
 There will be no benchmark ZIP yet. Do not send a full environment-variable dump.

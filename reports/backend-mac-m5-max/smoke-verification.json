@@ -1,0 +1,21 @@
+{
+  "upload_sha256": "edb62eb52d6b0203d85672dfcd7433073681cf8cd67cfa78fd32b25397a7c5e2",
+  "source_sha": "87cb52f6c6101c51c6af76690a9d452184d00578",
+  "workers_passed": 16,
+  "numerical_comparisons_passed": 12,
+  "behavior_checks_passed": 20,
+  "torch_mps_literal_results": [
+    {
+      "literal": "$true",
+      "literal_device": "cpu",
+      "result_device": "mps:0",
+      "satisfaction": 0.700731098651886
+    },
+    {
+      "literal": "$false",
+      "literal_device": "cpu",
+      "result_device": "mps:0",
+      "satisfaction": 0.23217064142227173
+    }
+  ]
+}

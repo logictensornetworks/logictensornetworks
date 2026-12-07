@@ -1,0 +1,760 @@
+{
+  "description": "Lossless repackage of original uploaded ZIP member files; all JSON snapshots, metadata, summaries and worker logs are retained byte for byte.",
+  "measured_source_sha": "87cb52f6c6101c51c6af76690a9d452184d00578",
+  "archives": [
+    {
+      "original_zip": "ltn-mac-smoke-2.zip",
+      "original_zip_sha256": "edb62eb52d6b0203d85672dfcd7433073681cf8cd67cfa78fd32b25397a7c5e2",
+      "original_zip_bytes": 224917,
+      "published_archive": "ltn-mac-smoke-2.tar.xz",
+      "published_archive_sha256": "c476ca2c4bc11470bd22cff2b8e927a6177f27ef984d6db26d1d7eb2745751ac",
+      "published_archive_bytes": 48044,
+      "worker_count": 16,
+      "comparison_count": 12,
+      "behavior_probe_count": 20,
+      "files": {
+        "ltn-mac-smoke-2/000-tensorflow-gpu-neural64.json": {
+          "bytes": 71494,
+          "sha256": "d03491a4b2fd6a7cacc41b434e7618c704179ba9163247c59964bfb71d2ca811"
+        },
+        "ltn-mac-smoke-2/000-tensorflow-gpu-neural64.log": {
+          "bytes": 892,
+          "sha256": "9ebf7c203ba5c2465bc2c959874b2fe447e96f710ad5ab3ebee5b4a64aeb8089"
+        },
+        "ltn-mac-smoke-2/001-torch-gpu-facts8.json": {
+          "bytes": 6032,
+          "sha256": "9d8c1d6a2650df3aa22502ebb8b23a439b871abda8dabd1f0cfd6727ef4ecc78"
+        },
+        "ltn-mac-smoke-2/001-torch-gpu-facts8.log": {
+          "bytes": 365,
+          "sha256": "563da7dc30fc858004fb9f52f6a567e7a724e23c88caa3cd17b68623b0ecae21"
+        },
+        "ltn-mac-smoke-2/002-tensorflow-cpu-facts8.json": {
+          "bytes": 6520,
+          "sha256": "544b460dc094587b184ec596c0caded385afd2d969b7f38aa738388e31966f19"
+        },
+        "ltn-mac-smoke-2/002-tensorflow-cpu-facts8.log": {
+          "bytes": 370,
+          "sha256": "58d651b99ef0db6688a3533477e1da2d804a593244937c57cee5a3b3d3672a25"
+        },
+        "ltn-mac-smoke-2/003-tensorflow-cpu-neural64.json": {
+          "bytes": 71453,
+          "sha256": "51fcefe85fe3ef77a7f10e78107c2e4d7c3c6a6679f7da7b37c8fab9a3c992d4"
+        },
+        "ltn-mac-smoke-2/003-tensorflow-cpu-neural64.log": {
+          "bytes": 372,
+          "sha256": "89f175bf62ea3c5c38a82d85574f253a4f26f810830a8f5af3d2d8ac03277fe4"
+        },
+        "ltn-mac-smoke-2/004-torch-cpu-neural64.json": {
+          "bytes": 70879,
+          "sha256": "403e258ff26274cc518b7ab5174cd0162a2720af53901a05a3bee45813b70df0"
+        },
+        "ltn-mac-smoke-2/004-torch-cpu-neural64.log": {
+          "bytes": 367,
+          "sha256": "75ce26b90288d13d265e0399b66b95c58e6609c927344a2e7cf3fd6dcc442f6c"
+        },
+        "ltn-mac-smoke-2/005-torch-gpu-relations16.json": {
+          "bytes": 5796,
+          "sha256": "2c023388b0c0a26468c9b31031b3e6ae490c8997b82942150200408e536446d6"
+        },
+        "ltn-mac-smoke-2/005-torch-gpu-relations16.log": {
+          "bytes": 370,
+          "sha256": "0c53525fa515d404c5fd6f7bfd170c5aab82c849819d38f54431a13a3f5fd238"
+        },
+        "ltn-mac-smoke-2/006-tensorflow-cpu-relations16.json": {
+          "bytes": 5998,
+          "sha256": "d867bd85fec38baf9d1bab070f0530ed340b28db61b81c387d3de7781a20272c"
+        },
+        "ltn-mac-smoke-2/006-tensorflow-cpu-relations16.log": {
+          "bytes": 375,
+          "sha256": "a3709d7662048048440ce1746c658636ee7d945a0903f055335ea67646b99fb8"
+        },
+        "ltn-mac-smoke-2/007-tensorflow-gpu-relations16.json": {
+          "bytes": 6045,
+          "sha256": "de266970f79fc751b4ccd1a67bc73cd325b697985466b6282f373b14a55abaf3"
+        },
+        "ltn-mac-smoke-2/007-tensorflow-gpu-relations16.log": {
+          "bytes": 895,
+          "sha256": "c40edd51d75d524190562654ff64ff2c2b9c78b04bdbc17a54576803fc79ca58"
+        },
+        "ltn-mac-smoke-2/008-torch-cpu-relations16.json": {
+          "bytes": 5623,
+          "sha256": "8302affdb9e5d2422c82009fee7c6917fd94350410f2d449b6ffc2bbf19fe808"
+        },
+        "ltn-mac-smoke-2/008-torch-cpu-relations16.log": {
+          "bytes": 370,
+          "sha256": "9036046845d6f6b25109a4ce67b11423555d2567433b826f01db584bf85fea91"
+        },
+        "ltn-mac-smoke-2/009-torch-cpu-facts8.json": {
+          "bytes": 5853,
+          "sha256": "743748ffb59ab70bfd98112b769f9437540721c3d6c3ea2fcff180233448d810"
+        },
+        "ltn-mac-smoke-2/009-torch-cpu-facts8.log": {
+          "bytes": 365,
+          "sha256": "7a3a574e555a9b7ee46cbd71ed2a90ec6be97a6b0d2cbc3de5d9c5fd79ab9733"
+        },
+        "ltn-mac-smoke-2/010-tensorflow-cpu-checks.json": {
+          "bytes": 5357,
+          "sha256": "c895eaa4cbad33e88939fd667068dc1f205707505eaafbac9747381c1a5e538c"
+        },
+        "ltn-mac-smoke-2/010-tensorflow-cpu-checks.log": {
+          "bytes": 199,
+          "sha256": "90bc1da7f6ac6f3b9dc514a77442c2590268b16cb2a88e4c146fa3c9325153a2"
+        },
+        "ltn-mac-smoke-2/011-tensorflow-gpu-checks.json": {
+          "bytes": 5356,
+          "sha256": "0d14e5d35a93d926e8a430da16fa61ade916ad0931099cb7949722249f840206"
+        },
+        "ltn-mac-smoke-2/011-tensorflow-gpu-checks.log": {
+          "bytes": 719,
+          "sha256": "63eca58fecdfaac1c0fee23fa0798b14f5c92ba6bb8841eece34285773786a72"
+        },
+        "ltn-mac-smoke-2/012-torch-gpu-checks.json": {
+          "bytes": 3921,
+          "sha256": "4bdecd92ec9a7807ad1c109c45e50b6016bbfcc320aac1a6164ad5b44ed2b507"
+        },
+        "ltn-mac-smoke-2/012-torch-gpu-checks.log": {
+          "bytes": 194,
+          "sha256": "86796f7a2f648368bc13907afcc0d6e4a5b89f5ce33e00b7e696d043ae7854e4"
+        },
+        "ltn-mac-smoke-2/013-torch-gpu-neural64.json": {
+          "bytes": 71027,
+          "sha256": "180bda567ffdf344175bb84d0565b7392780c8c10749a2dbff7e6b91f71171c0"
+        },
+        "ltn-mac-smoke-2/013-torch-gpu-neural64.log": {
+          "bytes": 367,
+          "sha256": "f94f1ad38107f43896d0fe3c31b04206de6361ef5cbf6714a6de42c5fb1860c1"
+        },
+        "ltn-mac-smoke-2/014-torch-cpu-checks.json": {
+          "bytes": 3857,
+          "sha256": "3db066f596ed42493a7106f32a64df82b08426358274f7cbb5a359a2570cd8d7"
+        },
+        "ltn-mac-smoke-2/014-torch-cpu-checks.log": {
+          "bytes": 194,
+          "sha256": "405d48ec1ee6e5a8261e92b4a9858fa2735d192b21d4c23eb2282a9400865dda"
+        },
+        "ltn-mac-smoke-2/015-tensorflow-gpu-facts8.json": {
+          "bytes": 6556,
+          "sha256": "e772b7219ee1b512777174b1d7fc9a390f623231c810b2f250c96b1339d6caee"
+        },
+        "ltn-mac-smoke-2/015-tensorflow-gpu-facts8.log": {
+          "bytes": 890,
+          "sha256": "30d4bcb6fa5a3822b0f5d8ad9d149ff242a9bcce01b91f798de8e92f6e0258f9"
+        },
+        "ltn-mac-smoke-2/metadata.json": {
+          "bytes": 4931,
+          "sha256": "a68ea8af8880a8cbb75ba03e5074af4cc2b9bc519fb8240037f56a1f0b294425"
+        },
+        "ltn-mac-smoke-2/results.jsonl": {
+          "bytes": 251839,
+          "sha256": "6485e0f5ab0c83dcb4f4df280463d22950238c1386aa09200ce4fa89c3230999"
+        },
+        "ltn-mac-smoke-2/summary.json": {
+          "bytes": 13117,
+          "sha256": "26686eb36c9f25453c169ff4bc9771bd724ecad976006d85c42175592ad15872"
+        }
+      }
+    },
+    {
+      "original_zip": "ltn-mac-standard-2.zip",
+      "original_zip_sha256": "5051c784a9b498038c2c8b48dfe0c7c731e700938344a54150bafe4af4a24a55",
+      "original_zip_bytes": 13107276,
+      "published_archive": "ltn-mac-standard-2.tar.xz",
+      "published_archive_sha256": "11092a1393b940baaa797eb97df6230d7fe17bf2af41dcda290982082917d086",
+      "published_archive_bytes": 1541228,
+      "worker_count": 72,
+      "comparison_count": 72,
+      "behavior_probe_count": 0,
+      "files": {
+        "ltn-mac-standard-2/000-torch-cpu-relations2048.json": {
+          "bytes": 6025,
+          "sha256": "e42748c06635e56775a84d3ce5fa9a5f89091f4c05e70a10e4439b4e08faf37f"
+        },
+        "ltn-mac-standard-2/000-torch-cpu-relations2048.log": {
+          "bytes": 375,
+          "sha256": "8947b07d7e551828438389b67c3cc0ba140cdc0219c4a5df5c67b0b9ec2588e1"
+        },
+        "ltn-mac-standard-2/001-tensorflow-gpu-masked512.json": {
+          "bytes": 6549,
+          "sha256": "73faa64cc5c2998a1799362deb3a4aee7d09abc0973402fff84e497f7f22d80a"
+        },
+        "ltn-mac-standard-2/001-tensorflow-gpu-masked512.log": {
+          "bytes": 896,
+          "sha256": "b2bcd0b35bde494206d37d8f9e17182891193c2cf248a676deac128e44c17d8a"
+        },
+        "ltn-mac-standard-2/002-tensorflow-gpu-facts1024.json": {
+          "bytes": 61844,
+          "sha256": "de057d03f5f0be31dd78db6ba4c835cafd60c1e2c1dac84f9c369f1f8c1498ea"
+        },
+        "ltn-mac-standard-2/002-tensorflow-gpu-facts1024.log": {
+          "bytes": 896,
+          "sha256": "6f54ec5a52909448423137313d661f4482258560a5d91317b2169e8c449e1e21"
+        },
+        "ltn-mac-standard-2/003-torch-cpu-typed2048.json": {
+          "bytes": 6182,
+          "sha256": "f3f862be1de7569d1f5752d60a0a4fa70765a6225a01e4439a3ce830f85053ba"
+        },
+        "ltn-mac-standard-2/003-torch-cpu-typed2048.log": {
+          "bytes": 371,
+          "sha256": "6f4fb076020345881cdf2b4ed5a2e5bd802b1e6a143d83adfa3bdbc3e6f1aea8"
+        },
+        "ltn-mac-standard-2/004-tensorflow-cpu-relations2048.json": {
+          "bytes": 6411,
+          "sha256": "0a19ff43efe99881ff7ea699eced2795ac0a19a3c9a785c12e4461332383792c"
+        },
+        "ltn-mac-standard-2/004-tensorflow-cpu-relations2048.log": {
+          "bytes": 380,
+          "sha256": "f29274547a63b16297c82741531a3faa69d1ddbb882c9c209284291a703ac77d"
+        },
+        "ltn-mac-standard-2/005-torch-gpu-masked512.json": {
+          "bytes": 6311,
+          "sha256": "f760b4728abbb3b0a9ae7e773c36acbb94cab10a40095524ae2a9f7a5ceeb463"
+        },
+        "ltn-mac-standard-2/005-torch-gpu-masked512.log": {
+          "bytes": 371,
+          "sha256": "613d9db879fe37440c3f224c8885ca5db1f8de6576f063d5402caf5f660a0de7"
+        },
+        "ltn-mac-standard-2/006-tensorflow-gpu-relations512.json": {
+          "bytes": 6440,
+          "sha256": "b84e8e93a87f3f5ce54f52307211be3d35af345efbcd3532bb5ccd4d5908f88c"
+        },
+        "ltn-mac-standard-2/006-tensorflow-gpu-relations512.log": {
+          "bytes": 899,
+          "sha256": "22db46ce2d646e4ce87b90d72bba6b7a44af0c448b5eed44a038620d37f716e1"
+        },
+        "ltn-mac-standard-2/007-torch-gpu-transitive64.json": {
+          "bytes": 6399,
+          "sha256": "8a985a3b680fea8bcafd8c500f0f11e76d5415c899e81e7ce7f4ce1becd9dba3"
+        },
+        "ltn-mac-standard-2/007-torch-gpu-transitive64.log": {
+          "bytes": 374,
+          "sha256": "d1d549bb2205e2b1345fafc31366a9991f3281f5b24c4f4a0d43390de187a646"
+        },
+        "ltn-mac-standard-2/008-tensorflow-gpu-neural8192.json": {
+          "bytes": 2533907,
+          "sha256": "25fb4179820adb1b4eafd5754156ced52f81e2bc7e6575ff4cda5905bfbbc3d2"
+        },
+        "ltn-mac-standard-2/008-tensorflow-gpu-neural8192.log": {
+          "bytes": 897,
+          "sha256": "62ae7c98dd17ab2c3e7728760f1bbc4c6aa4fbc51d0b6d6ac40dd652f18345ae"
+        },
+        "ltn-mac-standard-2/009-tensorflow-gpu-facts128.json": {
+          "bytes": 13454,
+          "sha256": "fade13beb63262e80871c82dd6c5ec844769965498a8bff1a5ad6ae6dbbf49cb"
+        },
+        "ltn-mac-standard-2/009-tensorflow-gpu-facts128.log": {
+          "bytes": 895,
+          "sha256": "7c83a7bd788180f2054c38dfbc6478f126d456506ffef1bbdbed1819ccef1869"
+        },
+        "ltn-mac-standard-2/010-torch-cpu-facts128.json": {
+          "bytes": 7834,
+          "sha256": "153aa03db80d7f50ecfcef7a21d86813ea2d219686ea5faeb6efa852a804aff9"
+        },
+        "ltn-mac-standard-2/010-torch-cpu-facts128.log": {
+          "bytes": 370,
+          "sha256": "8d853ef54b2e39aabff40801e71c4245bfd81cfefca988907a1c95dc9b063247"
+        },
+        "ltn-mac-standard-2/011-tensorflow-gpu-diagonal65536.json": {
+          "bytes": 6490,
+          "sha256": "af10ca8a4a3f8266603e9a9c58f826ba0187d819f2cc070bdf32d2ed3282b18e"
+        },
+        "ltn-mac-standard-2/011-tensorflow-gpu-diagonal65536.log": {
+          "bytes": 900,
+          "sha256": "d80d82c50276d7e1708ef4ce39827b2c2512d15b5c7e0fed935307386e0f89ad"
+        },
+        "ltn-mac-standard-2/012-torch-gpu-relations2048.json": {
+          "bytes": 6210,
+          "sha256": "0354d402a82821619f35d75bc3e1c7b4aa6551a63d58a943713799a948a6bbe8"
+        },
+        "ltn-mac-standard-2/012-torch-gpu-relations2048.log": {
+          "bytes": 375,
+          "sha256": "8af067aa23175e9f565d491dad68707f5cc1f820ef06292b213746806ae0482d"
+        },
+        "ltn-mac-standard-2/013-tensorflow-cpu-typed2048.json": {
+          "bytes": 6559,
+          "sha256": "7ea8ac09e39a91df2b3d4a454fcba62e9c13889c600d5cf5bb7ad581620e7ecc"
+        },
+        "ltn-mac-standard-2/013-tensorflow-cpu-typed2048.log": {
+          "bytes": 376,
+          "sha256": "c3bf235b807a9c4f066bd1b5aa4859c177411519d9ee67517236f8dfc236e1ca"
+        },
+        "ltn-mac-standard-2/014-torch-cpu-masked512.json": {
+          "bytes": 6126,
+          "sha256": "5e293f76b46eb1d3aa2f62e07aad9485098dbf36a32815263f2ca912aefd7fd6"
+        },
+        "ltn-mac-standard-2/014-torch-cpu-masked512.log": {
+          "bytes": 371,
+          "sha256": "b913e5a63ce767112bc1a33b224870a8f0a7449fa5ba45ae9ced8172401d264b"
+        },
+        "ltn-mac-standard-2/015-tensorflow-gpu-masked512.json": {
+          "bytes": 6546,
+          "sha256": "d30c4e43f99d69d6ffbbc337f39ad64986e82f59a88da76159ca3455d267caf6"
+        },
+        "ltn-mac-standard-2/015-tensorflow-gpu-masked512.log": {
+          "bytes": 896,
+          "sha256": "7ebb7d82260ad9648cc5fb9702a457382f884f2173c67bd54e36cbead2db4461"
+        },
+        "ltn-mac-standard-2/016-torch-gpu-masked512.json": {
+          "bytes": 6312,
+          "sha256": "ffcd2dd97e3651b144d50f80918f4c88458e3b71693be6bbd4dae780a82ddd9b"
+        },
+        "ltn-mac-standard-2/016-torch-gpu-masked512.log": {
+          "bytes": 371,
+          "sha256": "dd64dbbc4a64485ca1fdd2e4b48af2b4e6ba8cfa602635cc1b67c5eae508f595"
+        },
+        "ltn-mac-standard-2/017-torch-cpu-diagonal65536.json": {
+          "bytes": 6072,
+          "sha256": "7ae81c0df684ca15da64295c01550950c2cdae5fc238d1bc233d5d9a2ac2285b"
+        },
+        "ltn-mac-standard-2/017-torch-cpu-diagonal65536.log": {
+          "bytes": 375,
+          "sha256": "173c6cbdbaf32806f0991e8d48fe7ef02633fcf25010e4ecfeb992cb9a68c61d"
+        },
+        "ltn-mac-standard-2/018-tensorflow-cpu-masked512.json": {
+          "bytes": 6508,
+          "sha256": "634cd48cb170e076e60e0af2bb3becc3821859e6d1a25363fb812b0ec6fd5e0e"
+        },
+        "ltn-mac-standard-2/018-tensorflow-cpu-masked512.log": {
+          "bytes": 376,
+          "sha256": "6b9d4ef8b7d7058eadf2159d739e6bbc7ac9b4d1f3a05cbb51d28f822d3f2523"
+        },
+        "ltn-mac-standard-2/019-torch-gpu-transitive64.json": {
+          "bytes": 6397,
+          "sha256": "ec91a0ce2eecb5786a8a6516d7b738ac4d8b2c2d8570c9e6a5fd3b725eca65c9"
+        },
+        "ltn-mac-standard-2/019-torch-gpu-transitive64.log": {
+          "bytes": 374,
+          "sha256": "17cd5e05073a445b30923d8a07d894116f0518c2ea4f31717fa5b4546d26cd70"
+        },
+        "ltn-mac-standard-2/020-tensorflow-cpu-masked512.json": {
+          "bytes": 6509,
+          "sha256": "337c544db60ad83ff8bdb44615b6c9ac127d704823e5eca04acff3e3fb8792ab"
+        },
+        "ltn-mac-standard-2/020-tensorflow-cpu-masked512.log": {
+          "bytes": 376,
+          "sha256": "d625ccdc0c67595c997fe1a1c491adc6e15b6cdd079a0c25ac166839e0b3aeef"
+        },
+        "ltn-mac-standard-2/021-torch-cpu-facts1024.json": {
+          "bytes": 19488,
+          "sha256": "cec4dfacd3a616a1d53ffef4d14c43171939bb449eeb678310b4fda0371a4302"
+        },
+        "ltn-mac-standard-2/021-torch-cpu-facts1024.log": {
+          "bytes": 371,
+          "sha256": "4f522bc5691e5d7b2cdfa4d0a0a0267bc8823aa243d4ef88b0957c9b9f327c22"
+        },
+        "ltn-mac-standard-2/022-tensorflow-cpu-diagonal65536.json": {
+          "bytes": 6452,
+          "sha256": "bc1e2fc699454890a6fb0f777b45b504548a07f33344d5c940649724e3d7fee6"
+        },
+        "ltn-mac-standard-2/022-tensorflow-cpu-diagonal65536.log": {
+          "bytes": 380,
+          "sha256": "28d7523569329c05c3f15b61b7accfeffb9b8aeef2e367e1c156111bb080dd22"
+        },
+        "ltn-mac-standard-2/023-tensorflow-gpu-relations512.json": {
+          "bytes": 6441,
+          "sha256": "ae2eca6c3095c1cc097f965af81a96154a34a00fe0847189f26bdcad45b20412"
+        },
+        "ltn-mac-standard-2/023-tensorflow-gpu-relations512.log": {
+          "bytes": 899,
+          "sha256": "7aa3d8af2a65ac8995bebc870cae90bf5f18765fbaee87648afd0f488859068e"
+        },
+        "ltn-mac-standard-2/024-tensorflow-cpu-neural8192.json": {
+          "bytes": 2533928,
+          "sha256": "7a411623ec898ffd5309fc1adf2ea1c00d24d613fe174584795cdf1c5edb9c53"
+        },
+        "ltn-mac-standard-2/024-tensorflow-cpu-neural8192.log": {
+          "bytes": 377,
+          "sha256": "b206f3134623e6c7366035b9950236b5d815ea2442936f27290d6c23907847c5"
+        },
+        "ltn-mac-standard-2/025-tensorflow-gpu-diagonal65536.json": {
+          "bytes": 6490,
+          "sha256": "4f3c0b47da6ca874590f51b9e36d1e57d8e36bb0123c535e20fd4ceee878cf59"
+        },
+        "ltn-mac-standard-2/025-tensorflow-gpu-diagonal65536.log": {
+          "bytes": 900,
+          "sha256": "a849c3db3656efb24b487891eb074ed93b6d0054e5af0c2bcadacfc7dc323f0d"
+        },
+        "ltn-mac-standard-2/026-torch-cpu-typed2048.json": {
+          "bytes": 6185,
+          "sha256": "ff06c177b1c3aa90bf4ea6b4761ff6070036be1ca743432fa38f4f83b420cc6a"
+        },
+        "ltn-mac-standard-2/026-torch-cpu-typed2048.log": {
+          "bytes": 371,
+          "sha256": "d749b37acb86f703f42d1ac27f4ef6842a39b9f76d032eb53e222abb4351716c"
+        },
+        "ltn-mac-standard-2/027-tensorflow-cpu-transitive64.json": {
+          "bytes": 6685,
+          "sha256": "15a78f648c557dab05fb096c1e2b9ea99dc1679bbf8bec3a3c0db0115323fb44"
+        },
+        "ltn-mac-standard-2/027-tensorflow-cpu-transitive64.log": {
+          "bytes": 379,
+          "sha256": "6fa2715736a0a2502ddc346356df2bb20856dda8ec38aa5ceeec1a48b582b74f"
+        },
+        "ltn-mac-standard-2/028-tensorflow-cpu-relations512.json": {
+          "bytes": 6410,
+          "sha256": "e41f3e78e19b6cbd073a6dda25c8f6addd072d858c4a02933cc675b9fefb666f"
+        },
+        "ltn-mac-standard-2/028-tensorflow-cpu-relations512.log": {
+          "bytes": 379,
+          "sha256": "29cc230f5241e1ef244647f631f641cfd27b8e74d9ff7cdc6a870b476f2ae2a3"
+        },
+        "ltn-mac-standard-2/029-tensorflow-cpu-typed2048.json": {
+          "bytes": 6560,
+          "sha256": "3bda5eee38d709f7fd45c99afa164978590d0e8e144d55a8b9b9f9d5c747a85b"
+        },
+        "ltn-mac-standard-2/029-tensorflow-cpu-typed2048.log": {
+          "bytes": 376,
+          "sha256": "1e4cc60574c076e8c5c47244356e37c0098f6e39ad169d62a06c181e5d883b6a"
+        },
+        "ltn-mac-standard-2/030-tensorflow-gpu-neural8192.json": {
+          "bytes": 2533907,
+          "sha256": "c3c28a88be82a3984e8be191e9ff9903666f6d06556784d835b2bd4ff815b515"
+        },
+        "ltn-mac-standard-2/030-tensorflow-gpu-neural8192.log": {
+          "bytes": 897,
+          "sha256": "2df1c9f82d70a1c7ca05ee9d404859c8f896e826f8c4772ee08a54913584f7d5"
+        },
+        "ltn-mac-standard-2/031-torch-cpu-diagonal65536.json": {
+          "bytes": 6072,
+          "sha256": "059f2d75e3b307c2e87adca0ee3a7e1e856af7293e8dfbd90d0e9192aa3452c8"
+        },
+        "ltn-mac-standard-2/031-torch-cpu-diagonal65536.log": {
+          "bytes": 375,
+          "sha256": "a80f701d61e1d11ead9c193d7270c9625f76cb59f870bd53d14da7204e2f1972"
+        },
+        "ltn-mac-standard-2/032-torch-gpu-facts128.json": {
+          "bytes": 8261,
+          "sha256": "a8b39df0e119fd7e9501676fcc304e024f2cc958661c91038c48ba6ed842bdc3"
+        },
+        "ltn-mac-standard-2/032-torch-gpu-facts128.log": {
+          "bytes": 370,
+          "sha256": "0b9071bad59c6d78ed804d34b6a8a3c10204de3b38433ef82092eebcf9d01dbb"
+        },
+        "ltn-mac-standard-2/033-torch-gpu-relations512.json": {
+          "bytes": 6210,
+          "sha256": "27f5370a5070a57d40d15f4eee64eccd534b55035316965f65185179ee749d7a"
+        },
+        "ltn-mac-standard-2/033-torch-gpu-relations512.log": {
+          "bytes": 374,
+          "sha256": "9d5aeb7223d5ec7d7d613eb9f2f762482e7eb40adecf6e244e777be41a320816"
+        },
+        "ltn-mac-standard-2/034-tensorflow-cpu-relations512.json": {
+          "bytes": 6409,
+          "sha256": "aff02914f3a8d451dbf4f9bbbb1ff4031fe721fad552f93d35bf14692f3e75db"
+        },
+        "ltn-mac-standard-2/034-tensorflow-cpu-relations512.log": {
+          "bytes": 379,
+          "sha256": "a271244de5e9b127c77cdbf4db89d8c739ad2ea9e1c1b24c811402eb3a802b34"
+        },
+        "ltn-mac-standard-2/035-tensorflow-cpu-neural8192.json": {
+          "bytes": 2533929,
+          "sha256": "d2f91726661133e6f05a18d887ef7aa2a33ae0018c47c321cb273ba90deb369c"
+        },
+        "ltn-mac-standard-2/035-tensorflow-cpu-neural8192.log": {
+          "bytes": 377,
+          "sha256": "0321cf4a4c6f033e4b688c3ed40628881bbd79f80aa00dbcc792c68c920f71ac"
+        },
+        "ltn-mac-standard-2/036-tensorflow-gpu-typed2048.json": {
+          "bytes": 6596,
+          "sha256": "4b79eb9f23e07678460c4ed4b31fcb63b901493f4e75dd447151c8e23d5fc280"
+        },
+        "ltn-mac-standard-2/036-tensorflow-gpu-typed2048.log": {
+          "bytes": 896,
+          "sha256": "413c09d17ef763b0ab94d6a4162312048f71e46d431c7520cb06b666794d4292"
+        },
+        "ltn-mac-standard-2/037-torch-cpu-transitive64.json": {
+          "bytes": 6219,
+          "sha256": "b9a0c208b561d017a43f319411e492d61cb72d68e4e150f764c22ce78d074368"
+        },
+        "ltn-mac-standard-2/037-torch-cpu-transitive64.log": {
+          "bytes": 374,
+          "sha256": "e2a1f4f994d6edf63ec7c85dbfa2fe858d82a2b7b252497634851ecf4a61d447"
+        },
+        "ltn-mac-standard-2/038-torch-gpu-diagonal65536.json": {
+          "bytes": 6248,
+          "sha256": "2303d559963522302dec26a7f19935d2ccb1911b856b68b6dd3cbf1ba94bef5f"
+        },
+        "ltn-mac-standard-2/038-torch-gpu-diagonal65536.log": {
+          "bytes": 375,
+          "sha256": "9362cf384b91877c4f84d15d67c9a63effbf762725961ca25628fca6408bd061"
+        },
+        "ltn-mac-standard-2/039-tensorflow-cpu-diagonal65536.json": {
+          "bytes": 6447,
+          "sha256": "e4fff06eaf0f15f7b75e81f225425c13b829f2a4795bb9dbb31a5e11dede8d27"
+        },
+        "ltn-mac-standard-2/039-tensorflow-cpu-diagonal65536.log": {
+          "bytes": 380,
+          "sha256": "ac64b35868fada484eb6a8d77e2905994c08a93e098318794a4d4684020e7e36"
+        },
+        "ltn-mac-standard-2/040-torch-cpu-neural8192.json": {
+          "bytes": 2533098,
+          "sha256": "a1c776b4a592d1067bf39d3e9d174c14088f9ee12bf3d2b21bb2792deeedd357"
+        },
+        "ltn-mac-standard-2/040-torch-cpu-neural8192.log": {
+          "bytes": 372,
+          "sha256": "6148dbad6207500aec6361b57f4f63a7f34248a0996e240f43ffbd6dce1d9110"
+        },
+        "ltn-mac-standard-2/041-tensorflow-gpu-facts1024.json": {
+          "bytes": 61845,
+          "sha256": "6f3277fada6bcbaa10df6d490a26a9ae779962fa49ae25a3b0fc1ae51638ccd9"
+        },
+        "ltn-mac-standard-2/041-tensorflow-gpu-facts1024.log": {
+          "bytes": 896,
+          "sha256": "7635bcfafa7e42b5a280ee03d1b5509fcb0170c7f152fc3f20b29aa23d9a1295"
+        },
+        "ltn-mac-standard-2/042-torch-gpu-typed2048.json": {
+          "bytes": 6357,
+          "sha256": "a6a02a5355435950b56c72bae5712ab72191c0165c01afddedc7945fbb5a7596"
+        },
+        "ltn-mac-standard-2/042-torch-gpu-typed2048.log": {
+          "bytes": 371,
+          "sha256": "f7ad23a830f148781a4f2c2445444bd584430fd203238cccda8c5a5aa6e89dc3"
+        },
+        "ltn-mac-standard-2/043-torch-gpu-facts1024.json": {
+          "bytes": 21696,
+          "sha256": "ad331ee40d5b17cdddbd21cb8767d1a0318d7d76eab0ee202059fbdfbc39120d"
+        },
+        "ltn-mac-standard-2/043-torch-gpu-facts1024.log": {
+          "bytes": 371,
+          "sha256": "045bfc69cae0de84e1ed7ea23702c1a176ceec132922f17d9226638b1901e3ba"
+        },
+        "ltn-mac-standard-2/044-torch-gpu-facts1024.json": {
+          "bytes": 21698,
+          "sha256": "1d53f6dddf0f6a9aae2cc70be123637bd2dfcac36e10821db97d164726c834c6"
+        },
+        "ltn-mac-standard-2/044-torch-gpu-facts1024.log": {
+          "bytes": 371,
+          "sha256": "a76802b2e609e7788d087e799459caea6909c1709a79ad1841d0c091466473b5"
+        },
+        "ltn-mac-standard-2/045-torch-cpu-transitive64.json": {
+          "bytes": 6221,
+          "sha256": "7fbddddec916eea2ceade454f4a0f8324dab7319964bfa3bac348fbe1a7b7297"
+        },
+        "ltn-mac-standard-2/045-torch-cpu-transitive64.log": {
+          "bytes": 374,
+          "sha256": "12d887b086debc14712eeb73aa1b3af3db36bf4b12441b6236dcf38cea67287e"
+        },
+        "ltn-mac-standard-2/046-torch-gpu-typed2048.json": {
+          "bytes": 6356,
+          "sha256": "2cc53e1d8adf6dd60b8cea1939137bf20480d440f44b4ed2afcef330d433283c"
+        },
+        "ltn-mac-standard-2/046-torch-gpu-typed2048.log": {
+          "bytes": 371,
+          "sha256": "a9f3773ba9e5a93f7fc88195161c1c2c0b042e56707883637538ccd18dd4f00b"
+        },
+        "ltn-mac-standard-2/047-torch-cpu-neural8192.json": {
+          "bytes": 2533097,
+          "sha256": "d716dd3a2fd64fbb0acc4f56d5a375ba3e543c9afaf8e1db33d3e19300867173"
+        },
+        "ltn-mac-standard-2/047-torch-cpu-neural8192.log": {
+          "bytes": 372,
+          "sha256": "d090c256efbed471589243e94b40da6df7257ea713adf3dac326555a4b550620"
+        },
+        "ltn-mac-standard-2/048-torch-gpu-diagonal65536.json": {
+          "bytes": 6249,
+          "sha256": "5849b5b322b5c0436dc5e77b2efcafed369b2c7a27a4e6529f9e2001bf2702b4"
+        },
+        "ltn-mac-standard-2/048-torch-gpu-diagonal65536.log": {
+          "bytes": 375,
+          "sha256": "a6a35da4df3396c773b41121e879d7761dc61a18b34efd7c4b51ace4adee9a07"
+        },
+        "ltn-mac-standard-2/049-torch-cpu-facts1024.json": {
+          "bytes": 19485,
+          "sha256": "d3d73a236c1ff51ed483da91ac8530409a15c4f5eb244b0d161e4d6d5e998b50"
+        },
+        "ltn-mac-standard-2/049-torch-cpu-facts1024.log": {
+          "bytes": 371,
+          "sha256": "0a0e08b6041f5d100a7782990847732c5bb05b00af9974bf62cbb4a510fafb62"
+        },
+        "ltn-mac-standard-2/050-torch-cpu-relations2048.json": {
+          "bytes": 6026,
+          "sha256": "ca0c4cdccec7371930fbad56ea975670baf8a0b2e0644c112e330d72eed96f99"
+        },
+        "ltn-mac-standard-2/050-torch-cpu-relations2048.log": {
+          "bytes": 375,
+          "sha256": "deddfa7840c18eb9b6bb2e6e7e0433cabfd62158721ca5bb84806bc5084d56b8"
+        },
+        "ltn-mac-standard-2/051-tensorflow-gpu-transitive64.json": {
+          "bytes": 6713,
+          "sha256": "656df8802f05e68b0a099a246662e9ddfcb4ef83d6a1cb169e32f20c2432a338"
+        },
+        "ltn-mac-standard-2/051-tensorflow-gpu-transitive64.log": {
+          "bytes": 899,
+          "sha256": "03e49a084b03014b2069c33f9f27662871a1f4bf2f862a077a55a20d4ccf9894"
+        },
+        "ltn-mac-standard-2/052-tensorflow-cpu-facts128.json": {
+          "bytes": 13415,
+          "sha256": "1fee815b4441639223461e19b346abc5c69f5a9574fda9c63589304960cf02da"
+        },
+        "ltn-mac-standard-2/052-tensorflow-cpu-facts128.log": {
+          "bytes": 375,
+          "sha256": "225643e62f16755466c210b520d3db2c5c210fb4258c8e53e83d1259d5404141"
+        },
+        "ltn-mac-standard-2/053-torch-gpu-neural8192.json": {
+          "bytes": 2533455,
+          "sha256": "d4486f9189e741f5d74adebb9f688a69e35e22b8e3780b1ebf29e33fbc734048"
+        },
+        "ltn-mac-standard-2/053-torch-gpu-neural8192.log": {
+          "bytes": 372,
+          "sha256": "0afc2d79b590aa4b6d876f5b304666780f5eecda0516f1a211d4a5f2b846d5c6"
+        },
+        "ltn-mac-standard-2/054-torch-cpu-relations512.json": {
+          "bytes": 6022,
+          "sha256": "a461fd10dae6a4bcb544e7123a1accb8c7972ff99d2c8077502272d3ae78bc79"
+        },
+        "ltn-mac-standard-2/054-torch-cpu-relations512.log": {
+          "bytes": 374,
+          "sha256": "e47cfb029edf55f4156749c401f7d449400bf0779384d8d8d13bdce2cdcf7541"
+        },
+        "ltn-mac-standard-2/055-torch-cpu-relations512.json": {
+          "bytes": 6022,
+          "sha256": "ced99b410b719c3cc2086329a8ef4139db8fe26a3eb36aa51ea074929bc14a7b"
+        },
+        "ltn-mac-standard-2/055-torch-cpu-relations512.log": {
+          "bytes": 374,
+          "sha256": "5421908fe15e29f20e551ae2d6c2d0a668ff72a83fb123a64dd956e75960b0f6"
+        },
+        "ltn-mac-standard-2/056-tensorflow-gpu-facts128.json": {
+          "bytes": 13453,
+          "sha256": "be93f93c0f8f506ee195d46c9ee5c31982fdc621fad8c0aac4e7be67f4d47ff7"
+        },
+        "ltn-mac-standard-2/056-tensorflow-gpu-facts128.log": {
+          "bytes": 895,
+          "sha256": "3f85f50abbca9f692fcf0e147d61d18f67caf4e9f801b6e45b96b74fae267783"
+        },
+        "ltn-mac-standard-2/057-tensorflow-cpu-transitive64.json": {
+          "bytes": 6685,
+          "sha256": "a78cd97a127570eeba24c351dff8c28d8739d669c761301f6d39f7c0db41424d"
+        },
+        "ltn-mac-standard-2/057-tensorflow-cpu-transitive64.log": {
+          "bytes": 379,
+          "sha256": "40b2f040cf699b1fe2314a1fdec6e2e01862cc1d89056d58557d9b1082d6be9c"
+        },
+        "ltn-mac-standard-2/058-torch-cpu-facts128.json": {
+          "bytes": 7834,
+          "sha256": "8975c0d0ca1e04f271492e900eb01c2a3c77f30948f04f8178e9aa45c58f92e8"
+        },
+        "ltn-mac-standard-2/058-torch-cpu-facts128.log": {
+          "bytes": 370,
+          "sha256": "a2c328e4e22102174578c6365ba5e9342dafba3f3b26cb81c25c03ab76c7596a"
+        },
+        "ltn-mac-standard-2/059-torch-gpu-facts128.json": {
+          "bytes": 8262,
+          "sha256": "e68d94c7c6d794e401bdb5915c78e2f7bd12c59a18caa572177b9784154ef4c1"
+        },
+        "ltn-mac-standard-2/059-torch-gpu-facts128.log": {
+          "bytes": 370,
+          "sha256": "5e89c2ddd72b163b38cc3f0d006f265a237f7313e9ed642f191945cf013720a4"
+        },
+        "ltn-mac-standard-2/060-torch-gpu-relations512.json": {
+          "bytes": 6212,
+          "sha256": "06f3ceb78e06f1533b64ce3a97265d6c4a0c9a197a27744961218de9cb193e1c"
+        },
+        "ltn-mac-standard-2/060-torch-gpu-relations512.log": {
+          "bytes": 374,
+          "sha256": "800fe62f905b9e3793a7907b9ba2bca32c4399a511fc5fb41daeb1a395391807"
+        },
+        "ltn-mac-standard-2/061-tensorflow-gpu-transitive64.json": {
+          "bytes": 6715,
+          "sha256": "189058f5de98ab850e828590f4b555e421eb5c894a30d18c705fb0ebc260233b"
+        },
+        "ltn-mac-standard-2/061-tensorflow-gpu-transitive64.log": {
+          "bytes": 899,
+          "sha256": "f41cf80cc83a5fa1a0affe3c485779ec5dbbfbde29c09470da6354b3b9808f36"
+        },
+        "ltn-mac-standard-2/062-tensorflow-gpu-relations2048.json": {
+          "bytes": 6445,
+          "sha256": "31e9cbbf44566db5e315369210f36cc56ffbf992154884ad20dd59757a3403e3"
+        },
+        "ltn-mac-standard-2/062-tensorflow-gpu-relations2048.log": {
+          "bytes": 900,
+          "sha256": "7b99c1f727fa9b444a3b32b21261709981ebefa49e4017cb6f28267d7186ee52"
+        },
+        "ltn-mac-standard-2/063-tensorflow-gpu-relations2048.json": {
+          "bytes": 6446,
+          "sha256": "56733fce8e7ac27d9d2322863e80c27e35b1cdaac2768f1335de3bfab8ef3da4"
+        },
+        "ltn-mac-standard-2/063-tensorflow-gpu-relations2048.log": {
+          "bytes": 900,
+          "sha256": "e73bb57ba2f3946ef77d59447441bceae5b2b5856de9aa449fd4c4d1a443433e"
+        },
+        "ltn-mac-standard-2/064-tensorflow-gpu-typed2048.json": {
+          "bytes": 6598,
+          "sha256": "29c4b03123a7c532b51bb8606a5205aa0cab8a3f9ca28f2fcad909311c1fe50e"
+        },
+        "ltn-mac-standard-2/064-tensorflow-gpu-typed2048.log": {
+          "bytes": 896,
+          "sha256": "716f7b1d00403f1200ab18afeec30d7415dc86ddeae11e267df8f962309e5de1"
+        },
+        "ltn-mac-standard-2/065-torch-cpu-masked512.json": {
+          "bytes": 6127,
+          "sha256": "ba1277cb9e63ebf5923a05fb7999645bfff909a46e37442f76fe5a060f70acf9"
+        },
+        "ltn-mac-standard-2/065-torch-cpu-masked512.log": {
+          "bytes": 371,
+          "sha256": "afa7e18af4b860de3d64424ccbbd78f7e72827595766d0c56df97ceaf3a4f20c"
+        },
+        "ltn-mac-standard-2/066-tensorflow-cpu-facts128.json": {
+          "bytes": 13412,
+          "sha256": "dc5f5f03ed80bd60883eb1324039d578a327df8e0e01957ea2c5f1c04c2348d2"
+        },
+        "ltn-mac-standard-2/066-tensorflow-cpu-facts128.log": {
+          "bytes": 375,
+          "sha256": "413e586db45d2f2a0dc5d0b4a4a7bb3bda3e7728de44f348b09e8efaa2a1fb53"
+        },
+        "ltn-mac-standard-2/067-tensorflow-cpu-facts1024.json": {
+          "bytes": 61808,
+          "sha256": "b9e27ef25315e166ee79bcd8a039a2caa787036c51ace2dc93ea7b0e459f33cc"
+        },
+        "ltn-mac-standard-2/067-tensorflow-cpu-facts1024.log": {
+          "bytes": 376,
+          "sha256": "c16b322eff1d0122f20be5a117b85f96d476353d55e7363f5678e267d5b48306"
+        },
+        "ltn-mac-standard-2/068-tensorflow-cpu-relations2048.json": {
+          "bytes": 6413,
+          "sha256": "2461cc7c9e50aac06695a13ee60fa286d2f0d041e99a694ab96ed2fd82c60734"
+        },
+        "ltn-mac-standard-2/068-tensorflow-cpu-relations2048.log": {
+          "bytes": 380,
+          "sha256": "eca9dfcc79df5821fdb479f6406c12c637e79f03c5e119ce69d669757194ffaf"
+        },
+        "ltn-mac-standard-2/069-torch-gpu-relations2048.json": {
+          "bytes": 6212,
+          "sha256": "824768ab7bd26c47939b3f4e1d9fe26e9f9c5f14bf9d0033ea4ab66de4967c5d"
+        },
+        "ltn-mac-standard-2/069-torch-gpu-relations2048.log": {
+          "bytes": 375,
+          "sha256": "bb6f10c62df69768263ced723bdfdd113710ad534469dd0abca4626d7c54ea9b"
+        },
+        "ltn-mac-standard-2/070-torch-gpu-neural8192.json": {
+          "bytes": 2533456,
+          "sha256": "4bddf13cbf192b98c7f3a2f9e0a529eca66e000530565d7573b9944357aeac3c"
+        },
+        "ltn-mac-standard-2/070-torch-gpu-neural8192.log": {
+          "bytes": 372,
+          "sha256": "b24c39bb1d48f521d926d7ff05c93ee5d4bbbf56caf22fd6b97906c9f0f958dc"
+        },
+        "ltn-mac-standard-2/071-tensorflow-cpu-facts1024.json": {
+          "bytes": 61810,
+          "sha256": "6569456ef2b04d852a0608da9273a23df8c231dd1d9544f4e8377ad214e5d34c"
+        },
+        "ltn-mac-standard-2/071-tensorflow-cpu-facts1024.log": {
+          "bytes": 376,
+          "sha256": "679154c4e05fd8f9eeddfb7f4d4a6da77907b1f854523f0a5cd5c06a0e60889a"
+        },
+        "ltn-mac-standard-2/metadata.json": {
+          "bytes": 18770,
+          "sha256": "bcf3af9abd9a9c846f6969d421fae786d6634495fb7dfb322c8ad2c5ff27beaf"
+        },
+        "ltn-mac-standard-2/results.jsonl": {
+          "bytes": 15360895,
+          "sha256": "f516f2d08c412b3fe06c6f34ae5a5acad335ca04dab394919ef11127651fefc6"
+        },
+        "ltn-mac-standard-2/summary.json": {
+          "bytes": 78149,
+          "sha256": "c9c53c9c3b42991965e59d365074cf842c880f09fdb7726753f762dc7f0e8b20"
+        }
+      }
+    }
+  ]
+}

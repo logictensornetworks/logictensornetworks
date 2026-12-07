@@ -1,0 +1,481 @@
+{
+  "source_sha": "87cb52f6c6101c51c6af76690a9d452184d00578",
+  "source_dirty": false,
+  "upload_sha256": "5051c784a9b498038c2c8b48dfe0c7c731e700938344a54150bafe4af4a24a55",
+  "machine": "Apple M5 Max",
+  "ram_gib": 128.0,
+  "versions": {
+    "torch-cpu": {
+      "framework": "2.15.0",
+      "numpy": "2.0.2",
+      "python": "3.12.15"
+    },
+    "tensorflow-metal-mixed": {
+      "framework": "2.18.1",
+      "numpy": "2.0.2",
+      "python": "3.12.15"
+    },
+    "tensorflow-cpu": {
+      "framework": "2.18.1",
+      "numpy": "2.0.2",
+      "python": "3.12.15"
+    },
+    "torch-mps": {
+      "framework": "2.15.0",
+      "numpy": "2.0.2",
+      "python": "3.12.15"
+    }
+  },
+  "workers_passed": 72,
+  "comparisons_passed": 72,
+  "rtol": 0.0003,
+  "atol": 3e-06,
+  "timings": [
+    {
+      "case": "neural8192",
+      "workload": "Neural, 8,192 examples",
+      "tensorflow-cpu": {
+        "mean_step_ms": 9.621962499659276,
+        "repeat_step_ms": [
+          9.697662500548176,
+          9.546262498770375
+        ],
+        "min_step_ms": 9.546262498770375,
+        "max_step_ms": 9.697662500548176
+      },
+      "tensorflow-metal-mixed": {
+        "mean_step_ms": 13.235836449894123,
+        "repeat_step_ms": [
+          13.120162500126753,
+          13.351510399661493
+        ],
+        "min_step_ms": 13.120162500126753,
+        "max_step_ms": 13.351510399661493
+      },
+      "torch-cpu": {
+        "mean_step_ms": 2.9609124998387415,
+        "repeat_step_ms": [
+          2.8122562493081205,
+          3.1095687503693625
+        ],
+        "min_step_ms": 2.8122562493081205,
+        "max_step_ms": 3.1095687503693625
+      },
+      "torch-mps": {
+        "mean_step_ms": 2.520643750176532,
+        "repeat_step_ms": [
+          2.6052312503452413,
+          2.436056250007823
+        ],
+        "min_step_ms": 2.436056250007823,
+        "max_step_ms": 2.6052312503452413
+      },
+      "tensorflow_gpu_speedup": 0.7269629340075628,
+      "torch_gpu_speedup": 1.1746652019474688,
+      "fastest_target": "torch-mps"
+    },
+    {
+      "case": "relations512",
+      "workload": "Relations, 512 \u00d7 512",
+      "tensorflow-cpu": {
+        "mean_step_ms": 6.004613549885107,
+        "repeat_step_ms": [
+          5.892143750679679,
+          6.117083349090535
+        ],
+        "min_step_ms": 5.892143750679679,
+        "max_step_ms": 6.117083349090535
+      },
+      "tensorflow-metal-mixed": {
+        "mean_step_ms": 9.865026050101733,
+        "repeat_step_ms": [
+          10.00742500036722,
+          9.722627099836245
+        ],
+        "min_step_ms": 9.722627099836245,
+        "max_step_ms": 10.00742500036722
+      },
+      "torch-cpu": {
+        "mean_step_ms": 2.5812750252953265,
+        "repeat_step_ms": [
+          2.613664600357879,
+          2.548885450232774
+        ],
+        "min_step_ms": 2.548885450232774,
+        "max_step_ms": 2.613664600357879
+      },
+      "torch-mps": {
+        "mean_step_ms": 3.7264718746882863,
+        "repeat_step_ms": [
+          3.7103562499396503,
+          3.7425874994369224
+        ],
+        "min_step_ms": 3.7103562499396503,
+        "max_step_ms": 3.7425874994369224
+      },
+      "tensorflow_gpu_speedup": 0.6086769076320062,
+      "torch_gpu_speedup": 0.6926860344306895,
+      "fastest_target": "torch-cpu"
+    },
+    {
+      "case": "relations2048",
+      "workload": "Relations, 2,048 \u00d7 2,048",
+      "tensorflow-cpu": {
+        "mean_step_ms": 53.64208957544179,
+        "repeat_step_ms": [
+          53.109579150623176,
+          54.1746000002604
+        ],
+        "min_step_ms": 53.109579150623176,
+        "max_step_ms": 54.1746000002604
+      },
+      "tensorflow-metal-mixed": {
+        "mean_step_ms": 17.16769269987708,
+        "repeat_step_ms": [
+          17.572237500280607,
+          16.76314789947355
+        ],
+        "min_step_ms": 16.76314789947355,
+        "max_step_ms": 17.572237500280607
+      },
+      "torch-cpu": {
+        "mean_step_ms": 34.58073852598318,
+        "repeat_step_ms": [
+          34.59968540119007,
+          34.561791650776286
+        ],
+        "min_step_ms": 34.561791650776286,
+        "max_step_ms": 34.59968540119007
+      },
+      "torch-mps": {
+        "mean_step_ms": 23.391393749625422,
+        "repeat_step_ms": [
+          23.234866649727337,
+          23.547920849523507
+        ],
+        "min_step_ms": 23.234866649727337,
+        "max_step_ms": 23.547920849523507
+      },
+      "tensorflow_gpu_speedup": 3.1245951633224345,
+      "torch_gpu_speedup": 1.4783530599384203,
+      "fastest_target": "tensorflow-metal-mixed"
+    },
+    {
+      "case": "masked512",
+      "workload": "Masked relations, 512 \u00d7 512",
+      "tensorflow-cpu": {
+        "mean_step_ms": 7.110277075116755,
+        "repeat_step_ms": [
+          7.070881250547245,
+          7.149672899686266
+        ],
+        "min_step_ms": 7.070881250547245,
+        "max_step_ms": 7.149672899686266
+      },
+      "tensorflow-metal-mixed": {
+        "mean_step_ms": 12.180006250127917,
+        "repeat_step_ms": [
+          12.14161459938623,
+          12.218397900869604
+        ],
+        "min_step_ms": 12.14161459938623,
+        "max_step_ms": 12.218397900869604
+      },
+      "torch-cpu": {
+        "mean_step_ms": 3.0555531251593493,
+        "repeat_step_ms": [
+          3.1090687509276904,
+          3.002037499391008
+        ],
+        "min_step_ms": 3.002037499391008,
+        "max_step_ms": 3.1090687509276904
+      },
+      "torch-mps": {
+        "mean_step_ms": 4.206278124911478,
+        "repeat_step_ms": [
+          4.20057294977596,
+          4.211983300046995
+        ],
+        "min_step_ms": 4.20057294977596,
+        "max_step_ms": 4.211983300046995
+      },
+      "tensorflow_gpu_speedup": 0.5837662911742826,
+      "torch_gpu_speedup": 0.7264267921474294,
+      "fastest_target": "torch-cpu"
+    },
+    {
+      "case": "diagonal65536",
+      "workload": "Diagonal relations, 65,536 pairs",
+      "tensorflow-cpu": {
+        "mean_step_ms": 3.2174104249861557,
+        "repeat_step_ms": [
+          3.48257290024776,
+          2.9522479497245513
+        ],
+        "min_step_ms": 2.9522479497245513,
+        "max_step_ms": 3.48257290024776
+      },
+      "tensorflow-metal-mixed": {
+        "mean_step_ms": 4.828051049844362,
+        "repeat_step_ms": [
+          4.831677098991349,
+          4.824425000697374
+        ],
+        "min_step_ms": 4.824425000697374,
+        "max_step_ms": 4.831677098991349
+      },
+      "torch-cpu": {
+        "mean_step_ms": 0.7463812500645872,
+        "repeat_step_ms": [
+          0.7615645998157561,
+          0.7311979003134184
+        ],
+        "min_step_ms": 0.7311979003134184,
+        "max_step_ms": 0.7615645998157561
+      },
+      "torch-mps": {
+        "mean_step_ms": 2.24909897588077,
+        "repeat_step_ms": [
+          2.1803604511660524,
+          2.3178375005954877
+        ],
+        "min_step_ms": 2.1803604511660524,
+        "max_step_ms": 2.3178375005954877
+      },
+      "tensorflow_gpu_speedup": 0.6663994211680659,
+      "torch_gpu_speedup": 0.3318578942362004,
+      "fastest_target": "torch-cpu"
+    },
+    {
+      "case": "facts128",
+      "workload": "Knowledge base, 128 facts",
+      "tensorflow-cpu": {
+        "mean_step_ms": 63.942794774629874,
+        "repeat_step_ms": [
+          65.22886664897669,
+          62.65672290028306
+        ],
+        "min_step_ms": 62.65672290028306,
+        "max_step_ms": 65.22886664897669
+      },
+      "tensorflow-metal-mixed": {
+        "mean_step_ms": 117.61111250016256,
+        "repeat_step_ms": [
+          118.31227915099589,
+          116.90994584932923
+        ],
+        "min_step_ms": 116.90994584932923,
+        "max_step_ms": 118.31227915099589
+      },
+      "torch-cpu": {
+        "mean_step_ms": 6.738533325551543,
+        "repeat_step_ms": [
+          6.590256250638049,
+          6.886810400465038
+        ],
+        "min_step_ms": 6.590256250638049,
+        "max_step_ms": 6.886810400465038
+      },
+      "torch-mps": {
+        "mean_step_ms": 121.66271042515291,
+        "repeat_step_ms": [
+          122.53696249972563,
+          120.78845835058019
+        ],
+        "min_step_ms": 120.78845835058019,
+        "max_step_ms": 122.53696249972563
+      },
+      "tensorflow_gpu_speedup": 0.5436798735709731,
+      "torch_gpu_speedup": 0.055387006437745766,
+      "fastest_target": "torch-cpu"
+    },
+    {
+      "case": "facts1024",
+      "workload": "Knowledge base, 1,024 facts",
+      "tensorflow-cpu": {
+        "mean_step_ms": 510.1660270760476,
+        "repeat_step_ms": [
+          516.8288729008054,
+          503.5031812512898
+        ],
+        "min_step_ms": 503.5031812512898,
+        "max_step_ms": 516.8288729008054
+      },
+      "tensorflow-metal-mixed": {
+        "mean_step_ms": 883.7335552256263,
+        "repeat_step_ms": [
+          853.7172500000452,
+          913.7498604512075
+        ],
+        "min_step_ms": 853.7172500000452,
+        "max_step_ms": 913.7498604512075
+      },
+      "torch-cpu": {
+        "mean_step_ms": 51.93567187525332,
+        "repeat_step_ms": [
+          52.35962290025782,
+          51.51172085024882
+        ],
+        "min_step_ms": 51.51172085024882,
+        "max_step_ms": 52.35962290025782
+      },
+      "torch-mps": {
+        "mean_step_ms": 966.6900583251845,
+        "repeat_step_ms": [
+          966.4867208499345,
+          966.8933958004345
+        ],
+        "min_step_ms": 966.4867208499345,
+        "max_step_ms": 966.8933958004345
+      },
+      "tensorflow_gpu_speedup": 0.5772848887081095,
+      "torch_gpu_speedup": 0.053725257054192954,
+      "fastest_target": "torch-cpu"
+    },
+    {
+      "case": "typed2048",
+      "workload": "Typed TFF, 2,048 \u00d7 64",
+      "tensorflow-cpu": {
+        "mean_step_ms": 5.895798974961508,
+        "repeat_step_ms": [
+          5.976418750651646,
+          5.81517919927137
+        ],
+        "min_step_ms": 5.81517919927137,
+        "max_step_ms": 5.976418750651646
+      },
+      "tensorflow-metal-mixed": {
+        "mean_step_ms": 59.36074374985765,
+        "repeat_step_ms": [
+          60.03469999996014,
+          58.686787499755155
+        ],
+        "min_step_ms": 58.686787499755155,
+        "max_step_ms": 60.03469999996014
+      },
+      "torch-cpu": {
+        "mean_step_ms": 4.36883125003078,
+        "repeat_step_ms": [
+          4.345247949822806,
+          4.392414550238755
+        ],
+        "min_step_ms": 4.345247949822806,
+        "max_step_ms": 4.392414550238755
+      },
+      "torch-mps": {
+        "mean_step_ms": 10.524363550212001,
+        "repeat_step_ms": [
+          10.006979150057305,
+          11.041747950366698
+        ],
+        "min_step_ms": 10.006979150057305,
+        "max_step_ms": 11.041747950366698
+      },
+      "tensorflow_gpu_speedup": 0.09932151456535021,
+      "torch_gpu_speedup": 0.4151159572915718,
+      "fastest_target": "torch-cpu"
+    },
+    {
+      "case": "transitive64",
+      "workload": "Transitivity, 64\u00b3 assignments",
+      "tensorflow-cpu": {
+        "mean_step_ms": 11.062057301023742,
+        "repeat_step_ms": [
+          10.625622951192781,
+          11.498491650854703
+        ],
+        "min_step_ms": 10.625622951192781,
+        "max_step_ms": 11.498491650854703
+      },
+      "tensorflow-metal-mixed": {
+        "mean_step_ms": 77.37083542524488,
+        "repeat_step_ms": [
+          77.34861664939672,
+          77.39305420109304
+        ],
+        "min_step_ms": 77.34861664939672,
+        "max_step_ms": 77.39305420109304
+      },
+      "torch-cpu": {
+        "mean_step_ms": 1.8121833250916097,
+        "repeat_step_ms": [
+          1.797435400658287,
+          1.8269312495249324
+        ],
+        "min_step_ms": 1.797435400658287,
+        "max_step_ms": 1.8269312495249324
+      },
+      "torch-mps": {
+        "mean_step_ms": 5.441905200132169,
+        "repeat_step_ms": [
+          5.408768750203308,
+          5.47504165006103
+        ],
+        "min_step_ms": 5.408768750203308,
+        "max_step_ms": 5.47504165006103
+      },
+      "tensorflow_gpu_speedup": 0.1429745102301735,
+      "torch_gpu_speedup": 0.3330053094360403,
+      "fastest_target": "torch-cpu"
+    }
+  ],
+  "max_absolute_differences": {
+    "tensorflow-cpu vs tensorflow-metal-mixed": {
+      "initial_parameters": 0.0,
+      "initial_gradients": 1.6167759895324707e-06,
+      "one_update_parameters": 8.940696716308594e-08,
+      "final_parameters": 4.76837158203125e-07,
+      "initial_sat": 5.960464477539063e-08,
+      "one_update_sat": 5.960464477539063e-08,
+      "final_sat": 5.960464477539063e-08
+    },
+    "tensorflow-cpu vs torch-cpu": {
+      "initial_parameters": 0.0,
+      "initial_gradients": 1.800060272216797e-05,
+      "one_update_parameters": 9.238719940185547e-07,
+      "final_parameters": 1.52587890625e-05,
+      "initial_sat": 5.960464477539063e-08,
+      "one_update_sat": 1.7881393432617188e-07,
+      "final_sat": 2.9206275939941406e-06
+    },
+    "tensorflow-metal-mixed vs torch-mps": {
+      "initial_parameters": 0.0,
+      "initial_gradients": 9.462237358093262e-07,
+      "one_update_parameters": 5.960464477539063e-08,
+      "final_parameters": 9.5367431640625e-07,
+      "initial_sat": 5.960464477539063e-08,
+      "one_update_sat": 5.960464477539063e-08,
+      "final_sat": 1.1920928955078125e-07
+    },
+    "torch-cpu vs torch-mps": {
+      "initial_parameters": 0.0,
+      "initial_gradients": 1.8291175365447998e-05,
+      "one_update_parameters": 9.238719940185547e-07,
+      "final_parameters": 1.4781951904296875e-05,
+      "initial_sat": 0.0,
+      "one_update_sat": 1.7881393432617188e-07,
+      "final_sat": 2.8014183044433594e-06
+    }
+  },
+  "smoke_verification": {
+    "upload_sha256": "edb62eb52d6b0203d85672dfcd7433073681cf8cd67cfa78fd32b25397a7c5e2",
+    "source_sha": "87cb52f6c6101c51c6af76690a9d452184d00578",
+    "workers_passed": 16,
+    "numerical_comparisons_passed": 12,
+    "behavior_checks_passed": 20,
+    "torch_mps_literal_results": [
+      {
+        "literal": "$true",
+        "literal_device": "cpu",
+        "result_device": "mps:0",
+        "satisfaction": 0.700731098651886
+      },
+      {
+        "literal": "$false",
+        "literal_device": "cpu",
+        "result_device": "mps:0",
+        "satisfaction": 0.23217064142227173
+      }
+    ]
+  }
+}
