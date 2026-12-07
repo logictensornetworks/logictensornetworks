@@ -61,6 +61,38 @@ class TestSyntax(unittest.TestCase):
         with self.assertRaisesRegex(NotImplementedError, "In line 2: .* different arities"):
             fol.parse("forall x: A. s(x)\nforall x: A. s(x, x)")
 
+    def test_keyword_prefix_names_and_adjacent_parentheses(self) -> None:
+        cases = {
+            "android or orphan": Chain("|", (Atom("android"), Atom("orphan"))),
+            "notable and forall_x": Chain("&", (Atom("notable"), Atom("forall_x"))),
+            "p and(q or r)": Chain("&", (p, Chain("|", (q, r)))),
+            "(p)or(q)": Chain("|", (p, q)),
+            "not(p)": Not(p),
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(fol.parse(text).statements[0].formula, expected)
+
+    def test_missing_connectives_do_not_split_names(self) -> None:
+        for text in (
+            "p anderson",
+            "p orphan",
+            "forall x: D. p(x) android(x)",
+            "forall x: D. p(x) orphan(x)",
+        ):
+            with self.subTest(text=text), self.assertRaisesRegex(SyntaxError, "In line 2:"):
+                fol.parse("r\n" + text)
+
+    def test_quantifier_bindings_reject_repeated_names(self) -> None:
+        for text in (
+            "forall x, x: A. p(x)",
+            "forall x: A, x: B. p(x)",
+            "exists x, y: A, x: B. p(x, y)",
+            "forall z: A. exists x: A, x: B. p(z, x)",
+        ):
+            with self.subTest(text=text), self.assertRaisesRegex(SyntaxError, "In line 2:"):
+                fol.parse("r\n" + text)
+
 
 class TestLabelledSubsets(unittest.TestCase):
     def test_a_predicate_applies_to_every_domain(self) -> None:
@@ -123,6 +155,42 @@ class TestGrounding(unittest.TestCase):
         )
         with self.assertRaisesRegex(SyntaxError, "Unknown domain Label"):
             self.grounding.evaluate("forall x: Label. matches(x, x)")
+
+    def test_text_queries_reject_repeated_bindings(self) -> None:
+        for query in (
+            "forall x, x: Sample. exists y: Target. matches(x, y)",
+            "forall x: Sample, x: Target. matches(x, x)",
+            "forall x: Sample. exists y: Sample, y: Target. matches(x, y)",
+        ):
+            with self.subTest(query=query), self.assertRaises(SyntaxError):
+                self.grounding.evaluate(query)
+
+    def test_nested_shadowing_preserves_the_outer_binding(self) -> None:
+        text = (
+            "forall x: Sample. (exists x: Target. matches(x, x)) "
+            "and exists y: Target. matches(x, y)"
+        )
+        problem = fol.parse(text)
+        x = ltn.Variable("x", tf.stack([c.tensor for c in self.samples]))
+        y = ltn.Variable("y", tf.stack([c.tensor for c in self.targets]))
+        forall, exists = self.grounding.quantifiers["!"], self.grounding.quantifiers["?"]
+        native = forall(
+            x,
+            self.grounding.connectives["&"](
+                exists(y, self.matches([y, y])), exists(y, self.matches([x, y]))
+            ),
+        )
+        for query in (text, problem.statements[0].formula):
+            with self.subTest(query=query):
+                actual = self.grounding.evaluate(query)
+                tf.debugging.assert_near(actual.tensor, native.tensor, atol=1e-6)
+                self.assertEqual(actual.free_vars, [])
+
+    def test_text_queries_do_not_split_predicate_names(self) -> None:
+        grounding = Grounding(fol.parse("p and roid and phan"))
+        for query in ("p android", "p orphan"):
+            with self.subTest(query=query), self.assertRaises(SyntaxError):
+                grounding.evaluate(query)
 
     def test_training_learns_the_domain_individuals(self) -> None:
         before = float(self.grounding.sat())
