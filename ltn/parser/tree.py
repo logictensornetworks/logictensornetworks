@@ -164,12 +164,12 @@ class Problem:
 
     Typed statements populate `types` and `signatures` in declaration/use order. Typed formulas
     need explicit symbol signatures and variable sorts. A reader may specialize `_prepare_formula`
-    to supply its language's defaults before validation. `prepare_formula` applies that same policy
+    to supply its language's defaults before validation. `prepare_formula` applies the same defaults
     to queries without changing the problem's signature.
 
     The common tree uses `$i`, `$o` and `$tType` as its individual, truth and type-declaration
-    markers. Other sort names and literal values are opaque to it; a statement's `language` is
-    metadata, not a choice of validation rules."""
+    markers. Other sort names and literal values have no built-in meaning to it; a statement's
+    `language` is metadata, not a choice of validation rules."""
 
     statements: list[Statement]
     parse_formula: Callable[[str], object]
@@ -237,7 +237,7 @@ class Problem:
         self.prepare_formula(formula)
 
     def prepare_formula(self, formula: object) -> object:
-        """Apply the reader's policy, validate and expand a query without changing the problem."""
+        """Apply the reader's defaults, validate and expand a query without changing the problem."""
         if self.typed:
             signatures = dict(self.signatures)
             formula = self._prepare_formula(formula, signatures)
