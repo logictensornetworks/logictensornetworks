@@ -65,26 +65,21 @@ class TestSelection(unittest.TestCase):
         """An index paired with the variable of the logits picks one class per individual."""
         values = np.array([1, 3, 0, 0, 2, 1])
         expected = self.native(tf.nn.softmax)[np.arange(self.n), values]
-        same_label = ltn.Variable("x", values)
-        phi = self.Softmax([self.logits(self.x), same_label])
-        self.assertEqual(phi.free_vars, ["x"])
-        self.assertTrue(array_allclose(phi.tensor, expected))
-
         labels = ltn.Variable("labels", values)
         ltn.diag(self.x, labels)
         phi = self.Softmax([self.logits(self.x), labels])
-        ltn.undiag(self.x, labels)
-        self.assertEqual(len(phi.free_vars), 1)
+        self.assertEqual(phi.free_vars, self.x.free_vars)
         self.assertTrue(array_allclose(phi.tensor, expected))
 
     def test_logits_with_two_free_variables(self):
-        """The index pairs with the variable it shares and ranges over the other."""
+        """The index pairs with the variable it is diagonal with and ranges over the other."""
         y = ltn.Variable("y", np.random.normal(size=(3, 2)))
+        labels_y = ltn.Variable("labels_y", [0, 3, 1])
+        ltn.diag(y, labels_y)
         f = ltn.Function.Lambda(lambda args: tf.concat([args[0], args[1]], axis=1))
         scores = f([self.x, y])  # free vars [x, y], 4 "logits" per pair
-        labels_y = ltn.Variable("y", [0, 3, 1])
         phi = self.Softmax([scores, labels_y])
-        self.assertEqual(phi.free_vars, ["x", "y"])
+        self.assertEqual(phi.free_vars, ["x", y.free_vars[0]])
         probs = tf.nn.softmax(scores.tensor).numpy()
         expected = np.take_along_axis(probs, np.array([0, 3, 1])[None, :, None], axis=-1)[..., 0]
         self.assertTrue(array_allclose(phi.tensor, expected))
@@ -117,9 +112,10 @@ class TestSelection(unittest.TestCase):
         self.assertEqual(tuple(phi.tensor.shape), (0,))
 
     def test_masked_quantification(self):
-        scores = self.logits(self.x)
         labels = ltn.Variable("l", range(self.n_classes))
-        threshold = ltn.Variable("x", np.arange(self.n) % self.n_classes)  # paired with x
+        threshold = ltn.Variable("threshold", np.arange(self.n) % self.n_classes)
+        ltn.diag(self.x, threshold)
+        scores = self.logits(self.x)
         mask = ltn.Predicate.Lambda(lambda args: args[0][:, 0] >= args[1][:, 0])(
             [labels, threshold]
         )
@@ -127,7 +123,7 @@ class TestSelection(unittest.TestCase):
         result = Forall(labels, self.Softmax([scores, labels]), mask=mask)
         probs = self.native(tf.nn.softmax)
         expected = [probs[i, i % self.n_classes :].min() for i in range(self.n)]
-        self.assertEqual(result.free_vars, ["x"])
+        self.assertEqual(result.free_vars, self.x.free_vars)
         self.assertTrue(array_allclose(result.tensor, expected))
 
 
