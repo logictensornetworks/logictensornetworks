@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 import torch
+from torch.optim.optimizer import register_optimizer_step_post_hook
 
 Tensor = torch.Tensor
 float32, int32, int64, bool = torch.float32, torch.int32, torch.int64, torch.bool
@@ -46,12 +47,27 @@ def variable(
     constraint: Callable[[torch.Tensor], torch.Tensor] | None = None,
     dtype: torch.dtype | None = None,
 ) -> torch.Tensor:
-    """Create an independent native leaf parameter, optionally marked with a constraint."""
+    """Create an independent native leaf parameter; optimizers apply its constraint."""
     tensor = convert_to_tensor(value, dtype=dtype).detach().clone()
     if trainable:
         tensor = torch.nn.Parameter(tensor)
         tensor._ltn_constraint = constraint
     return tensor
+
+
+def _apply_constraints(optimizer: torch.optim.Optimizer, args: Any, kwargs: Any) -> None:
+    """Project constrained LTN parameters after every optimizer step, as Keras optimizers do."""
+    with torch.no_grad():
+        for group in optimizer.param_groups:
+            for param in group["params"]:
+                constraint = getattr(param, "_ltn_constraint", None)
+                if constraint is not None:
+                    param.copy_(constraint(param))
+
+
+# Global, like Keras applying `tf.Variable.constraint` in every optimizer; it only acts on
+# parameters created by `variable(..., constraint=...)`.
+register_optimizer_step_post_hook(_apply_constraints)
 
 
 def is_trainable(value: Any) -> builtins.bool:

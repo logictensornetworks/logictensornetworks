@@ -55,11 +55,14 @@ Grounding optimization stays behind training adapters. TensorFlow keeps
 `GradientTape`, Keras optimizers and traced steps. PyTorch runs eager forward and
 backward passes with native optimizers. Default optimizers are created after the
 first forward pass so lazily created model parameters participate in learning.
-Training and refutation apply proposition constraints after optimization.
+Proposition constraints: Keras optimizers apply `tf.Variable.constraint`. On PyTorch,
+`ops.torch.variable` stores the constraint on the parameter, and a global
+`register_optimizer_step_post_hook` in `ltn/ops/torch.py` applies it after every
+`torch.optim` step, so custom loops behave like Keras.
 
 `reuse_graph=True` preserves the TensorFlow traced step and optimizer. For
-PyTorch it preserves the eager step callable and optimizer state, without keeping
-an autograd graph or invoking `torch.compile`. Each eager step rereads the
+PyTorch it preserves only the optimizer state: there is no autograd graph to keep,
+and `torch.compile` is not used (#86). Each eager step rereads the
 current grounding. Replacing parameter objects requires a fresh optimizer.
 Training returns the last pre-update satisfaction; refutation reevaluates its
 final satisfaction and query truth after the last update.

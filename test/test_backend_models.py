@@ -266,3 +266,20 @@ class TestBackendModels(unittest.TestCase):
             grads = torch.autograd.grad(result.tensor,list(model.parameters()))
             assert all(torch.isfinite(g).all() and (g==0).all() for g in grads)
         """)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
+    def test_torch_optimizers_keep_propositions_in_truth_range(self) -> None:
+        self.run_torch("""
+            import torch
+            import ltn
+
+            # like Keras optimizers with TensorFlow, any torch optimizer applies the constraint
+            for optimizer_class in (torch.optim.SGD, torch.optim.Adam):
+                a = ltn.Proposition(0.5, trainable=True)
+                b = ltn.Proposition(0.5, trainable=True)
+                optimizer = optimizer_class([a.tensor, b.tensor], lr=5.0)
+                loss = b.tensor - a.tensor
+                loss.backward()
+                optimizer.step()
+                assert a.tensor.item() == 1.0 and b.tensor.item() == 0.0, (a.tensor, b.tensor)
+        """)
