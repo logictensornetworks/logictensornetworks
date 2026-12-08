@@ -37,7 +37,8 @@ ds_train, ds_test = data.get_mnist_op_dataset(
 """ LTN MODEL AND LOSS """
 ### Predicates
 logits_model = baselines.SingleDigit()
-Digit = ltn.Predicate.FromLogits(logits_model, activation_function="softmax")
+logits = ltn.Function(logits_model)
+Digit = ltn.Predicate.Softmax()
 ### Variables
 d1 = ltn.Variable("digits1", range(10))
 d2 = ltn.Variable("digits2", range(10))
@@ -70,8 +71,8 @@ def axioms(images_x1,images_x2,images_y1,images_y2,labels_z,p_schedule):
             Exists(
                 (d1,d2,d3,d4),
                 And(
-                    And(Digit([images_x1,d1]),Digit([images_x2,d2])),
-                    And(Digit([images_y1,d3]),Digit([images_y2,d4]))
+                    And(Digit([logits(images_x1),d1]),Digit([logits(images_x2),d2])),
+                    And(Digit([logits(images_y1),d3]),Digit([logits(images_y2),d4]))
                 ),
                 mask=equals([labels_z, add([ two_digit_number([d1,d2]), two_digit_number([d3,d4]) ]) ]),
                 p=p_schedule

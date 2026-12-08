@@ -49,7 +49,7 @@ ds_test = tf.data.Dataset.from_tensor_slices((features[160:],labels_sex[160:],la
 # | 2 | Blue |
 # | 3 | Orange |
 # 
-# Let's note that, since the classes are not mutually exclusive, the last layer of the model will be a `sigmoid` and not a `softmax`.
+# Let's note that, since the classes are not mutually exclusive, the last layer of the model will be a `sigmoid` and not a `softmax`: the MLP outputs logits, as an `ltn.Function`, and the weightless `ltn.Predicate.Sigmoid()` turns the logit of each class into a truth degree, `P([logits(x), class])`.
 
 class MLP(tf.keras.Model):
     """Model that returns logits."""
@@ -64,7 +64,8 @@ class MLP(tf.keras.Model):
             x = dense(x)
         return self.dense_class(x)
 logits_model = MLP(4)
-p = ltn.Predicate.FromLogits(logits_model, activation_function="sigmoid", with_class_indexing=True)
+logits = ltn.Function(logits_model)
+p = ltn.Predicate.Sigmoid()
 
 # Constants to index the classes
 class_male = ltn.Constant(0, trainable=False)
@@ -97,17 +98,18 @@ formula_aggregator = ltn.Wrapper_Formula_Aggregator(ltn.fuzzy_ops.Aggreg_pMeanEr
 @tf.function
 def axioms(features,labels_sex,labels_color):
     x = ltn.Variable("x",features)
+    scores = logits(x)  # reused by every class of x
     x_blue = ltn.Variable("x_blue",features[labels_color=="B"])
     x_orange = ltn.Variable("x_orange",features[labels_color=="O"])
     x_male = ltn.Variable("x_blue",features[labels_sex=="M"])
     x_female = ltn.Variable("x_blue",features[labels_sex=="F"])
     axioms = [
-        Forall(x_blue, p([x_blue,class_blue])),
-        Forall(x_orange, p([x_orange,class_orange])),
-        Forall(x_male, p([x_male,class_male])),
-        Forall(x_female, p([x_female,class_female])),
-        Forall(x,Not(And(p([x,class_blue]),p([x,class_orange])))),
-        Forall(x,Not(And(p([x,class_male]),p([x,class_female]))))
+        Forall(x_blue, p([logits(x_blue),class_blue])),
+        Forall(x_orange, p([logits(x_orange),class_orange])),
+        Forall(x_male, p([logits(x_male),class_male])),
+        Forall(x_female, p([logits(x_female),class_female])),
+        Forall(x,Not(And(p([scores,class_blue]),p([scores,class_orange])))),
+        Forall(x,Not(And(p([scores,class_male]),p([scores,class_female]))))
     ]
     sat_level = formula_aggregator(axioms).tensor
     return sat_level
@@ -148,19 +150,22 @@ metrics_dict = {
 @tf.function()
 def sat_phi1(features):
     x = ltn.Variable("x",features)
-    phi1 = Forall(x, Implies(p([x,class_blue]),Not(p([x,class_orange]))),p=5)
+    scores = logits(x)  # reused by every class of x
+    phi1 = Forall(x, Implies(p([scores,class_blue]),Not(p([scores,class_orange]))),p=5)
     return phi1.tensor
 
 @tf.function()
 def sat_phi2(features):
     x = ltn.Variable("x",features)
-    phi2 = Forall(x, Implies(p([x,class_blue]),p([x,class_orange])),p=5)
+    scores = logits(x)  # reused by every class of x
+    phi2 = Forall(x, Implies(p([scores,class_blue]),p([scores,class_orange])),p=5)
     return phi2.tensor
 
 @tf.function()
 def sat_phi3(features):
     x = ltn.Variable("x",features)
-    phi3 = Forall(x, Implies(p([x,class_blue]),p([x,class_male])),p=5)
+    scores = logits(x)  # reused by every class of x
+    phi3 = Forall(x, Implies(p([scores,class_blue]),p([scores,class_male])),p=5)
     return phi3.tensor
 
 def multilabel_hamming_loss(y_true, y_pred, threshold=0.5,from_logits=False):
@@ -180,8 +185,8 @@ def train_step(features, labels_sex, labels_color):
     with tf.GradientTape() as tape:
         sat = axioms(features, labels_sex, labels_color)
         loss = 1.-sat
-    gradients = tape.gradient(loss, p.trainable_variables)
-    optimizer.apply_gradients(zip(gradients, p.trainable_variables))
+    gradients = tape.gradient(loss, logits_model.trainable_variables)
+    optimizer.apply_gradients(zip(gradients, logits_model.trainable_variables))
     metrics_dict['train_sat_kb'](sat)
     # accuracy
     predictions = logits_model(features)

@@ -34,7 +34,7 @@ ds_test = tf.data.Dataset.from_tensor_slices((df_test,labels_test)).batch(batch_
 
 # # LTN
 # 
-# Predicate with softmax `P(x,class)`
+# Predicate with softmax `P(x,class)`. The MLP outputs logits: as an `ltn.Function`, it is run once per example, and the weightless `ltn.Predicate.Softmax()` turns the logit of each class into a truth degree, `P([logits(x), class])`.
 
 class MLP(tf.keras.Model):
     """Model that returns logits."""
@@ -52,7 +52,8 @@ class MLP(tf.keras.Model):
         return self.dense_class(x)
 
 logits_model = MLP(3)
-p = ltn.Predicate.FromLogits(logits_model, activation_function="softmax", with_class_indexing=True)
+logits = ltn.Function(logits_model)
+p = ltn.Predicate.Softmax()
 
 
 # Constants to index/iterate on the classes
@@ -76,9 +77,9 @@ def axioms(features, labels, training=True):
     x_B = ltn.Variable("x_B",features[labels==1])
     x_C = ltn.Variable("x_C",features[labels==2])
     axioms = [
-        Forall(x_A,p([x_A,class_A],training=training)),
-        Forall(x_B,p([x_B,class_B],training=training)),
-        Forall(x_C,p([x_C,class_C],training=training))
+        Forall(x_A,p([logits(x_A,training=training),class_A])),
+        Forall(x_B,p([logits(x_B,training=training),class_B])),
+        Forall(x_C,p([logits(x_C,training=training),class_C]))
     ]
     sat_level = formula_aggregator(axioms).tensor
     return sat_level
@@ -114,12 +115,12 @@ def train_step(features, labels):
     with tf.GradientTape() as tape:
         sat = axioms(features, labels, training=True)
         loss = 1.-sat
-    gradients = tape.gradient(loss, p.trainable_variables)
-    optimizer.apply_gradients(zip(gradients, p.trainable_variables))
+    gradients = tape.gradient(loss, logits_model.trainable_variables)
+    optimizer.apply_gradients(zip(gradients, logits_model.trainable_variables))
     sat = axioms(features, labels) # compute sat without dropout
     metrics_dict['train_sat_kb'](sat)
     # accuracy
-    predictions = p.logits_model(features)
+    predictions = logits_model(features)
     metrics_dict['train_accuracy'](tf.one_hot(labels,3),predictions)
     
 @tf.function
@@ -128,7 +129,7 @@ def test_step(features, labels):
     sat = axioms(features, labels, training=False)
     metrics_dict['test_sat_kb'](sat)
     # accuracy
-    predictions = p.logits_model(features)
+    predictions = logits_model(features)
     metrics_dict['test_accuracy'](tf.one_hot(labels,3),predictions)
 
 
