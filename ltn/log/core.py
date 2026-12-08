@@ -11,9 +11,8 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
-import tensorflow as tf
 
-from ltn import core, fuzzy_ops
+from ltn import core, fuzzy_ops, nn, ops
 
 
 class LogFormula(core.Expression):
@@ -24,7 +23,7 @@ class LogFormula(core.Expression):
 
     def sat(self) -> core.Formula:
         """The truth degrees, in [0, 1]."""
-        return core.Formula(tf.exp(self.tensor), self.free_vars.copy())
+        return core.Formula(ops.exp(self.tensor), self.free_vars.copy())
 
 
 class Predicate(core.Predicate):
@@ -33,7 +32,7 @@ class Predicate(core.Predicate):
     Calling it directly returns truth degrees in [0, 1], as with `ltn.Predicate`.
     """
 
-    def __init__(self, model: tf.keras.Model) -> None:
+    def __init__(self, model: Any) -> None:
         super().__init__(model)
         self._log_model: core._Model | None = None
         self._nlog_model: core._Model | None = None
@@ -41,7 +40,7 @@ class Predicate(core.Predicate):
     @classmethod
     def FromLogits(
         cls,
-        logits_model: tf.keras.Model,
+        logits_model: Any,
         activation_function: str,
         with_class_indexing: bool = True,
     ) -> Predicate:
@@ -50,7 +49,7 @@ class Predicate(core.Predicate):
         log_activation, nlog_activation = _LOG_ACTIVATIONS[activation_function]
         predicate._log_model, predicate._nlog_model = (
             core._Model(
-                core._FromLogitsModel(
+                nn.FromLogitsModel(
                     logits_model, activation, with_class_indexing, name=f"{name}_tf_model"
                 ),
                 with_feature_dims=False,
@@ -68,7 +67,7 @@ class Predicate(core.Predicate):
             expr = self._log_model(inputs, *args, **kwargs)
         else:
             expr = self(inputs, *args, **kwargs)
-            expr.tensor = tf.math.log(fuzzy_ops.not_zeros(expr.tensor))
+            expr.tensor = ops.log(fuzzy_ops.not_zeros(expr.tensor))
         return LogFormula(expr.tensor, expr.free_vars)
 
     def nlog(self, inputs: core.Term | list[core.Term], *args: Any, **kwargs: Any) -> LogFormula:
@@ -77,30 +76,30 @@ class Predicate(core.Predicate):
             expr = self._nlog_model(inputs, *args, **kwargs)
         else:
             expr = self(inputs, *args, **kwargs)
-            expr.tensor = tf.math.log1p(-fuzzy_ops.not_ones(expr.tensor))
+            expr.tensor = ops.log1p(-fuzzy_ops.not_ones(expr.tensor))
         return LogFormula(expr.tensor, expr.free_vars)
 
 
-def _nlog_sigmoid(logits: tf.Tensor) -> tf.Tensor:
+def _nlog_sigmoid(logits: Any) -> Any:
     """log(1 - sigmoid(z)) = log(sigmoid(z)) - z, which stays finite for large z."""
-    return tf.math.log_sigmoid(logits) - logits
+    return ops.log_sigmoid(logits) - logits
 
 
-def _nlog_softmax(logits: tf.Tensor) -> tf.Tensor:
+def _nlog_softmax(logits: Any) -> Any:
     """log(1 - softmax(z)_i) = log(sum_{j != i} exp(z_j)) - log(sum_j exp(z_j)), stably."""
-    n_classes = tf.shape(logits)[-1]
+    n_classes = ops.shape(logits)[-1]
     # other_logits[..., i, j] is z_j for j != i, and -inf for j == i
-    other_logits = logits[..., tf.newaxis, :] + tf.where(
-        tf.eye(n_classes, dtype=tf.bool), -np.inf, 0.0
+    other_logits = logits[..., ops.newaxis, :] + ops.where(
+        ops.eye(n_classes, dtype=ops.bool), -np.inf, 0.0
     )
-    return tf.reduce_logsumexp(other_logits, axis=-1) - tf.reduce_logsumexp(
+    return ops.reduce_logsumexp(other_logits, axis=-1) - ops.reduce_logsumexp(
         logits, axis=-1, keepdims=True
     )
 
 
 _LOG_ACTIVATIONS: dict[str, tuple[Callable, Callable]] = {
-    "sigmoid": (tf.math.log_sigmoid, _nlog_sigmoid),
-    "softmax": (tf.nn.log_softmax, _nlog_softmax),
+    "sigmoid": (ops.log_sigmoid, _nlog_sigmoid),
+    "softmax": (ops.log_softmax, _nlog_softmax),
 }
 
 

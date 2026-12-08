@@ -15,10 +15,8 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
     "numpy",
-    # tensorflow ships Apple Silicon wheels since 2.13; tensorflow-macos is discontinued
-    "tensorflow>=2.15",
 ]
-keywords=["machine-learning","framework","neural-symbolic-computing","fuzzy-logic","tensorflow"]
+keywords=["machine-learning","framework","neural-symbolic-computing","fuzzy-logic","tensorflow","pytorch"]
 classifiers=[
     "Development Status :: 5 - Production/Stable",
     "Programming Language :: Python :: 3.10",
@@ -33,6 +31,13 @@ classifiers=[
 "Issue Tracker" = "https://github.com/logictensornetworks/logictensornetworks/issues"
 
 [project.optional-dependencies]
+tensorflow = [
+    # tensorflow ships Apple Silicon wheels since 2.13; tensorflow-macos is discontinued
+    "tensorflow>=2.15",
+]
+torch = [
+    "torch>=2.4.1",
+]
 examples = [
     "matplotlib",
     "networkx",

@@ -54,6 +54,8 @@ stable operators of `ltn.fuzzy_ops` do.
 
 ## Example
 
+`ltn.log` works on both backends; this example uses TensorFlow.
+
 ```python
 import numpy as np
 import tensorflow as tf

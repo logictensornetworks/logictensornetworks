@@ -1,6 +1,5 @@
-import tensorflow as tf
-
 import ltn
+from ltn import ops
 
 
 def Pred_equal_strict():
@@ -9,20 +8,20 @@ def Pred_equal_strict():
     # The model will return n truth values, where n is the number of values on dimension 0
     # (the batch dimension).
     return ltn.Predicate.Lambda(
-        lambda args: tf.cast(
-            tf.reduce_all(tf.math.equal(args[0], args[1]), axis=tf.range(1, tf.rank(args[0]))),
-            dtype=tf.float32,
+        lambda args: ops.cast(
+            ops.reduce_all(ops.equal(args[0], args[1]), axis=ops.range(1, ops.rank(args[0]))),
+            dtype=ops.float32,
         )
     )
 
 
 def _euclidean_distance(u, v):
     """Euclidean distance along axis 1, with a zero (instead of NaN) gradient when u == v."""
-    squared = tf.reduce_sum(tf.square(u - v), axis=1)
+    squared = ops.reduce_sum(ops.square(u - v), axis=1)
     non_zero = squared > 0.0
-    # the sqrt gradient is infinite at 0; feed it a dummy value there so that tf.where does not
+    # the sqrt gradient is infinite at 0; feed it a dummy value there so that ops.where does not
     # propagate NaNs
-    return tf.where(non_zero, tf.sqrt(tf.where(non_zero, squared, 1.0)), 0.0)
+    return ops.where(non_zero, ops.sqrt(ops.where(non_zero, squared, 1.0)), 0.0)
 
 
 def Pred_equal_smooth_exp(alpha=1):
@@ -31,7 +30,9 @@ def Pred_equal_smooth_exp(alpha=1):
     Euclidean distance between u and v.
     NOTE: this has zero gradient when u and v are strictly equal.
     """
-    return ltn.Predicate.Lambda(lambda args: tf.exp(-alpha * _euclidean_distance(args[0], args[1])))
+    return ltn.Predicate.Lambda(
+        lambda args: ops.exp(-alpha * _euclidean_distance(args[0], args[1]))
+    )
 
 
 def Pred_equal_smooth_inv(alpha=1):

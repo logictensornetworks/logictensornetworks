@@ -1,0 +1,274 @@
+"""Backend primitives preserve reduction and learning behavior at boundaries."""
+
+import importlib.util
+import os
+import pathlib
+import subprocess
+import sys
+import unittest
+
+SETUP = r"""
+import os
+import numpy as np
+from ltn import ops, fuzzy_ops
+
+backend = os.environ["LTN_BACKEND"]
+if backend == "tensorflow":
+    import tensorflow as native
+    tensor = lambda value: native.constant(value, dtype=native.float32)
+    axis_tensor = lambda value: native.constant(value, dtype=native.int32)
+    array = lambda value: value.numpy()
+    errors = (ValueError, IndexError, native.errors.InvalidArgumentError)
+    def gradients(operator, left, right):
+        x = native.Variable(left, dtype=native.float32)
+        y = native.Variable(right, dtype=native.float32)
+        with native.GradientTape() as tape:
+            result = operator(x, y)
+            total = native.reduce_sum(result)
+        return array(result), [array(v) for v in tape.gradient(total, [x, y])]
+else:
+    import torch as native
+    tensor = lambda value: native.tensor(value, dtype=native.float32)
+    axis_tensor = lambda value: native.tensor(value, dtype=native.int64)
+    array = lambda value: value.detach().cpu().numpy()
+    errors = (ValueError, IndexError, RuntimeError)
+    def gradients(operator, left, right):
+        x = native.tensor(left, dtype=native.float32, requires_grad=True)
+        y = native.tensor(right, dtype=native.float32, requires_grad=True)
+        result = operator(x, y)
+        return array(result), [array(v) for v in native.autograd.grad(result.sum(), [x, y])]
+"""
+
+
+TIES = r"""
+# Elementwise extrema use the existing TensorFlow convention: the left operand wins ties.
+for operator, value, expected_left, expected_right in (
+    (ops.minimum, [.5, .2, .3], [1., 0., 1.], [0., 1., 0.]),
+    (ops.maximum, [.5, .8, .3], [1., 1., 1.], [0., 0., 0.]),
+):
+    actual, (left, right) = gradients(operator, [.5, .8, .3], [.5, .2, .3])
+    np.testing.assert_allclose(actual, value, atol=1e-7)
+    np.testing.assert_array_equal(left, expected_left)
+    np.testing.assert_array_equal(right, expected_right)
+    # Retain forward NaN propagation while changing the tie derivative.
+    for x, y in ((float("nan"), 1.), (1., float("nan"))):
+        assert np.isnan(array(operator(tensor(x), tensor(y))))
+
+# A broadcast scalar receives the sum of its selected contributions.
+_, (left, right) = gradients(ops.minimum, .5, [.5, .8, .2])
+np.testing.assert_array_equal(left, 2.)
+np.testing.assert_array_equal(right, [0., 0., 1.])
+
+# These primitives determine learning behavior at Lukasiewicz boundaries.
+for operator, left, right, expected in (
+    (fuzzy_ops.And_Luk(), .2, .8, [1., 1.]),
+    (fuzzy_ops.Or_Luk(), .2, .8, [1., 1.]),
+    (fuzzy_ops.Implies_Luk(), .5, .5, [-1., 1.]),
+):
+    _, actual = gradients(operator, left, right)
+    np.testing.assert_array_equal(actual, expected)
+"""
+
+
+AXES = r"""
+values = np.array([[1., 2., 3.], [4., 5., 6.]], dtype=np.float32)
+operations = (
+    (ops.reduce_sum, np.sum),
+    (ops.reduce_mean, np.mean),
+    (ops.reduce_min, np.min),
+    (ops.reduce_max, np.max),
+    (ops.reduce_prod, np.prod),
+)
+for operation, reference in operations:
+    for axis in (axis_tensor(0), axis_tensor(-1), np.int64(0)):
+        result = operation(tensor(values), axis=axis)
+        expected = reference(values, axis=int(axis))
+        np.testing.assert_allclose(array(result), expected)
+    for axis in ([], axis_tensor([])):
+        np.testing.assert_array_equal(array(operation(tensor(values), axis=axis)), values)
+    np.testing.assert_array_equal(array(operation(tensor(.7), axis=None)), np.float32(.7))
+    np.testing.assert_array_equal(array(operation(tensor(.7), axis=[])), np.float32(.7))
+
+for operation, _ in operations:
+    for axis in (2, -3, [0, 0]):
+        try:
+            operation(tensor(values), axis=axis)
+        except errors:
+            pass
+        else:
+            raise AssertionError(f"{operation.__name__} accepted invalid axis {axis}")
+    for axis in (0, -1, [0], [-1]):
+        try:
+            operation(tensor(.7), axis=axis)
+        except errors:
+            pass
+        else:
+            raise AssertionError(f"{operation.__name__} reduced nonexistent scalar axis {axis}")
+
+for axis in (2, -3):
+    try:
+        ops.gather(tensor(values), [0], axis=axis)
+    except errors:
+        pass
+    else:
+        raise AssertionError(f"gather accepted invalid axis {axis}")
+"""
+
+
+EMPTY_MASK = r"""
+import ltn
+
+def evaluate(weight):
+    x = ltn.Variable("X", [[0.], [1.], [2.]])
+    y = ltn.Variable("Y", native.zeros((0, 1)))
+    values = native.zeros((0, 3)) * weight
+    formula = ltn.core.Formula(values, ["Y", "X"])
+    mask = ltn.core.Formula(native.zeros((0, 3), dtype=native.bool), ["Y", "X"])
+    custom = ltn.Wrapper_Quantifier(
+        lambda values, axis: ops.reduce_mean(values, axis=axis), semantics="forall"
+    )
+    inner = custom(x, formula, mask=mask)
+    outer = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), semantics="forall")
+    return outer(y, inner).tensor
+
+if backend == "tensorflow":
+    weight = native.Variable(.5)
+    with native.GradientTape() as tape:
+        result = evaluate(weight)
+    gradient = tape.gradient(result, weight)
+else:
+    weight = native.tensor(.5, requires_grad=True)
+    result = evaluate(weight)
+    gradient, = native.autograd.grad(result, [weight])
+np.testing.assert_array_equal(array(result), 1.)
+assert gradient is not None, "Empty quantification must retain a zero gradient"
+np.testing.assert_array_equal(array(gradient), 0.)
+"""
+
+
+FOREIGN = r"""
+if backend == "tensorflow":
+    import torch as foreign
+    value = foreign.tensor([.2, .3])
+else:
+    import tensorflow as foreign
+    value = foreign.Variable([.2, .3])
+local = tensor([.4, .5])
+cases = []
+for operator in (fuzzy_ops.Not_Std(), fuzzy_ops.Not_Godel(),
+                 fuzzy_ops.not_zeros, fuzzy_ops.not_ones):
+    cases.extend(((operator, (value,), {}), (operator, (), {"x": value})))
+binary = (
+    fuzzy_ops.And_Min(), fuzzy_ops.And_Prod(), fuzzy_ops.And_Luk(),
+    fuzzy_ops.Or_Max(), fuzzy_ops.Or_ProbSum(), fuzzy_ops.Or_Luk(),
+    fuzzy_ops.Implies_KleeneDienes(), fuzzy_ops.Implies_Godel(),
+    fuzzy_ops.Implies_Reichenbach(), fuzzy_ops.Implies_Goguen(), fuzzy_ops.Implies_Luk(),
+    fuzzy_ops.Equiv(fuzzy_ops.And_Prod(), fuzzy_ops.Implies_Reichenbach()),
+)
+for operator in binary:
+    cases.extend(((operator, (value, local), {}), (operator, (local, value), {}),
+                  (operator, (local,), {"y": value})))
+for operator in (fuzzy_ops.Aggreg_Min(), fuzzy_ops.Aggreg_Max(), fuzzy_ops.Aggreg_Mean(),
+                 fuzzy_ops.Aggreg_pMean(), fuzzy_ops.Aggreg_pMeanError(),
+                 fuzzy_ops.Aggreg_Prod(), fuzzy_ops.Aggreg_LogProd()):
+    cases.extend(((operator, (value,), {}), (operator, (local,), {"mask": value > 0})))
+for operator, args, kwargs in cases:
+    try:
+        operator(*args, **kwargs)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError(f"{type(operator).__name__} accepted a foreign tensor")
+"""
+
+
+OWNERSHIP = r"""
+import ltn
+from ltn.parser import Grounding, tptp
+
+problem = tptp.parse("fof(rule,axiom, (![X]:p(X)) & q). fof(named,axiom,p(a)).")
+grounding = Grounding(problem, embedding_size=1)
+fixed_named = ltn.Constant(native.nn.Parameter(tensor([.2])), trainable=False)
+fixed_domain = ltn.Constant(native.nn.Parameter(tensor([.4])), trainable=False)
+fixed_truth = ltn.Proposition(native.nn.Parameter(tensor(.3)), trainable=False)
+learned = ltn.Constant([.6], trainable=True)
+term = ltn.core.Term(native.nn.Parameter(tensor([.8])), [])
+grounding.constants["a"] = fixed_named
+grounding.propositions["q"] = fixed_truth
+grounding.domains["$i"] = ["a", fixed_domain, learned, term]
+grounding.predicates["p"] = ltn.Predicate.Lambda(lambda x: native.sigmoid(x[:, 0]))
+expected = {id(learned.tensor), id(term.tensor)}
+actual = {id(value) for value in grounding.trainable_variables}
+assert actual == expected, "Fixed LTN values must not transfer ownership of native leaves"
+
+# Fixed values can remain part of a larger differentiable expression without being optimized.
+parameters = [value.tensor for value in (fixed_named, fixed_domain, fixed_truth, learned, term)]
+gradients = native.autograd.grad(grounding.sat(), parameters)
+assert all(gradient.abs().sum() > 0 for gradient in gradients)
+before = [value.detach().clone() for value in parameters]
+grounding.train(1)
+for value, previous in zip(parameters[:3], before[:3]):
+    native.testing.assert_close(value, previous)
+for value, previous in zip(parameters[3:], before[3:]):
+    assert not native.equal(value, previous)
+"""
+
+
+WHERE_DEVICE = r"""
+mask = native.empty((2,), dtype=native.bool, device="meta")
+result = ops.where(mask, 1., 0.)
+assert result.device == mask.device
+assert tuple(result.shape) == (2,)
+"""
+
+
+class TestBackendOps(unittest.TestCase):
+    def run_backend(self, backend: str, program: str) -> None:
+        """Exercise the selected backend in an isolated process."""
+        if importlib.util.find_spec(backend) is None:
+            self.skipTest(f"{backend} is not installed")
+        result = subprocess.run(
+            [sys.executable, "-c", SETUP + program],
+            cwd=pathlib.Path(__file__).parents[1],
+            env=dict(os.environ, LTN_BACKEND=backend, TF_CPP_MIN_LOG_LEVEL="3"),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_tensorflow_boundary_gradients(self) -> None:
+        self.run_backend("tensorflow", TIES)
+
+    def test_torch_boundary_gradients(self) -> None:
+        self.run_backend("torch", TIES)
+
+    def test_tensorflow_reduction_axes(self) -> None:
+        self.run_backend("tensorflow", AXES)
+
+    def test_torch_reduction_axes(self) -> None:
+        self.run_backend("torch", AXES)
+
+    def test_tensorflow_empty_custom_mask_gradients(self) -> None:
+        self.run_backend("tensorflow", EMPTY_MASK)
+
+    def test_torch_empty_custom_mask_gradients(self) -> None:
+        self.run_backend("torch", EMPTY_MASK)
+
+    def test_tensorflow_foreign_fuzzy_tensors(self) -> None:
+        if importlib.util.find_spec("torch") is None:
+            self.skipTest("torch is not installed")
+        self.run_backend("tensorflow", FOREIGN)
+
+    def test_torch_foreign_fuzzy_tensors(self) -> None:
+        if importlib.util.find_spec("tensorflow") is None:
+            self.skipTest("tensorflow is not installed")
+        self.run_backend("torch", FOREIGN)
+
+    def test_torch_fixed_native_leaves_are_not_owned(self) -> None:
+        if importlib.util.find_spec("lark") is None:
+            self.skipTest("lark is not installed")
+        self.run_backend("torch", OWNERSHIP)
+
+    def test_torch_where_scalar_branches_follow_mask_device(self) -> None:
+        self.run_backend("torch", WHERE_DEVICE)

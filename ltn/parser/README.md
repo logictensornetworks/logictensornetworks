@@ -1,10 +1,12 @@
 # ltn.parser
 
-Reads logic written as text into LTN objects: a [simple first-order syntax](#simple-fol) for writing rules, and [TPTP](#tptp) for exchanging problems with theorem provers. It needs `lark`, which you get with:
+Reads logic written as text into LTN objects: a [simple first-order syntax](#simple-fol) for writing rules, and [TPTP](#tptp) for exchanging problems with theorem provers. The examples below use the default TensorFlow backend. Install it together with the parser's `lark` dependency:
 
+```bash
+pip install "ltn[tensorflow,parser]"
 ```
-pip install ltn[parser]
-```
+
+For PyTorch, install `ltn[torch,parser]` and select it before accessing `Grounding`; see [Using backends](../../docs/backends.md) for an executable example. Parsing alone needs only `ltn[parser]` and does not load either tensor framework.
 
 ## Simple FOL
 
@@ -87,9 +89,9 @@ For FOF/CNF, adding a function used in Herbrand expansion requires both its grou
 
 Herbrand terms are evaluated only when a quantified variable needs the domain. Ground formulas and empty axiom selections do not call functions merely to construct unused individuals.
 
-`grounding.train()` calls models in training mode, so custom Dropout and BatchNormalization layers behave as they do during Keras training. Evaluation, `sat()`, and refutation use inference mode; pass `training=True` to `evaluate()` or `sat()` when building your own training loop.
+`grounding.train()` calls models in training mode, so dropout and batch normalization behave as they do during native Keras or PyTorch training. Evaluation, `sat()`, and refutation use inference mode; pass `training=True` to `evaluate()` or `sat()` when building your own training loop. PyTorch module modes are restored after each call.
 
-For a custom training loop, `grounding.trainable_variables` collects the trainable constants, including trainable `ltn.Constant`s placed directly in `grounding.domains`, propositions and model weights once each. Fixed constants and propositions are excluded.
+For a custom training loop, `grounding.trainable_variables` collects the trainable constants, including trainable `ltn.Constant`s placed directly in `grounding.domains`, propositions and model weights once each. These are native TensorFlow variables or PyTorch parameters; fixed constants and propositions are excluded. Use a Keras optimizer on TensorFlow or a `torch.optim` optimizer on PyTorch, including when passing `optimizer=` to `train()` or `refute()`.
 
 `grounding.sat()` aggregates the explicit axioms and the implicit distinctness constraint described below into one truth value, and `grounding.train()` maximizes it. It returns 1 when neither contributes a constraint. A CNF problem usually puts its conjecture in `negated_conjecture` clauses, which are not explicit axioms. To train on every clause, pass `statements=problem.statements`.
 
@@ -115,7 +117,9 @@ Equal values such as `1` and `1.0` share one `Constant`. To change their groundi
 
 LTN evaluates a formula on every combination of the individuals that its variables range over, so a formula with v variables over n individuals builds a tensor with n^v entries. With different typed domains, the size is the product of their lengths. Problems with many constants and variables can run out of memory: about a third of the problems in the TPTP library would need more than a million entries.
 
-Every call to `grounding.train` builds a new TensorFlow graph, which takes a while on a large problem. If you call it repeatedly, for example to log between calls, `grounding.train(10, reuse_graph=True)` keeps the graph and the optimizer. That also changes the results, because the optimizer's state carries on. An explicit `statements` list matching the default axioms reuses the same graph and optimizer. Use the flag only if you are sure that the graph hasn't changed: a kept graph sees new values of constants and weights, but it silently ignores a new predicate, connective or domain, and the other things listed in the docstring of `Grounding.train`.
+On TensorFlow, each `grounding.train` call normally builds a new graph, which takes a while on a large problem. `grounding.train(10, reuse_graph=True)` keeps the graph and optimizer between calls. A retained graph sees new values of constants and weights, but ignores replacement predicates, connectives, domains and the other structural changes listed in the docstring of `Grounding.train`; rebuild it after those changes.
+
+On PyTorch, training runs eagerly and builds a fresh autograd graph each step. `reuse_graph=True` retains the step callable and optimizer state; it does not cache or compile an autograd graph. Eager steps read the current grounding, but replacing trainable parameter objects requires a new optimizer. On both backends, preserving optimizer state can change training results. An explicit `statements` list matching the default axioms reuses the same step and optimizer.
 
 ### Typed formulas and domains
 
@@ -138,7 +142,9 @@ Type names select domains, not tensor shapes. Default groundings still use vecto
 
 `evaluate()`, `sat()`, `train()` and `refute()` use these typed domains. `evaluate(individuals=...)` replaces only the `$i` domain for that evaluation; named types continue to use their configured domains. Queries on a typed problem accept typed quantifiers, such as `! [X: sample] : ...`, and are checked against the problem's declarations without adding symbols or domain members. The standalone `tptp.parse_formula()` function continues to read FOF queries.
 
-A domain is built only when a formula quantifies over it. For gradients, call `evaluate(..., tape=tape)` or `sat(tape=tape)` inside an active tape; `train()` does this automatically. With `herbrand_depth > 0`, functions receive only individuals of their argument types, and their outputs extend only the result type's domain. Only the domains needed by a quantified formula and their dependencies are constructed. A used domain with no individuals raises `ValueError` naming the type; a quantifier that doesn't use its variable, such as `! [X: sample] : $true`, needs no domain. After changing domain membership or replacing its objects, call `train()` once without `reuse_graph=True`; assignments to existing trainable tensors remain visible.
+A domain is built only when a formula quantifies over it. For TensorFlow gradients, call `evaluate(..., tape=tape)` or `sat(tape=tape)` inside an active tape. On PyTorch, omit `tape=` and differentiate the returned native tensor with `.backward()` or `torch.autograd.grad`; reevaluate the formula each training step. `train()` handles this for the selected backend automatically.
+
+With `herbrand_depth > 0`, functions receive only individuals of their argument types, and their outputs extend only the result type's domain. Only the domains needed by a quantified formula and their dependencies are constructed. A used domain with no individuals raises `ValueError` naming the type; a quantifier that doesn't use its variable, such as `! [X: sample] : $true`, needs no domain. After changing domain membership or replacing its objects, call `train()` once without `reuse_graph=True`; assignments to existing trainable tensors remain visible. On PyTorch, use a new optimizer if the trainable parameters change.
 
 The supported type system includes user types, `$i` individuals, `$o` predicate results, typed constants/functions/predicates, and typed quantifiers. `$iType` and `$oType` are accepted aliases. Untyped symbols and variables receive the standard `$i` defaults. Declarations must precede their use; an earlier default signature cannot be changed by a later incompatible declaration. Type declarations stay available as `problem.with_role("type")` but do not contribute to `sat()`.
 
