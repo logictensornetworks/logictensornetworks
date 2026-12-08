@@ -49,8 +49,11 @@ def _load_adapter(kind: str) -> ModuleType:
                 _initialized = was_initialized or bool(_adapters)
                 if isinstance(error, ModuleNotFoundError) and error.name == _selected:
                     raise ImportError(
-                        f"The selected LTN backend requires {_selected}. "
-                        f"Install it with: pip install 'ltn[{_selected}]'"
+                        f"LTN's {_selected} backend is selected, but {_selected} is not installed. "
+                        "LTN needs a tensor framework to evaluate formulas: install one with "
+                        "pip install 'ltn[tensorflow]' or pip install 'ltn[torch]'. "
+                        "TensorFlow is the default; to use Torch, call ltn.set_backend('torch') "
+                        "or set LTN_BACKEND=torch."
                     ) from error
                 raise
         return _adapters[kind]

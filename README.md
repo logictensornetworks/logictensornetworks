@@ -39,7 +39,7 @@ keywords = {Neurosymbolic AI, Deep learning and reasoning, Many-valued logics}
 
 ## Installation
 
-LTN requires Python 3.10+ and a backend: TensorFlow 2.15+ or PyTorch 2.4.1+. Install the backend explicitly; a plain `pip install ltn` installs only NumPy. Add `parser` to read [TPTP formulas](ltn/parser/README.md):
+LTN requires Python 3.10+ and a backend: TensorFlow 2.15+ or PyTorch 2.4.1+. Install the backend explicitly: a plain `pip install ltn` installs no tensor framework, so it cannot evaluate formulas. Add `parser` to read [TPTP formulas](ltn/parser/README.md):
 
 ```bash
 pip install "ltn[tensorflow,parser]"
