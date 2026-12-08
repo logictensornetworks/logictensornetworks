@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from typing import Any
-from warnings import warn
 
 import numpy as np
 import tensorflow as tf
@@ -111,6 +110,9 @@ class FromLogitsModel(tf.keras.Model):
 
     def call(self, inputs, _ltn_args=(), _ltn_kwargs=None, training=None):
         logits_inputs = inputs[:-1] if self.with_class_indexing else inputs
+        # like other Keras models: a list only for several inputs
+        if isinstance(logits_inputs, (list, tuple)) and len(logits_inputs) == 1:
+            logits_inputs = logits_inputs[0]
         model_kwargs = dict(_ltn_kwargs or {})
         if training is not None:
             model_kwargs["training"] = training
@@ -124,39 +126,3 @@ class FromLogitsModel(tf.keras.Model):
     @property
     def trainable_variables(self) -> list[tf.Variable]:
         return self.logits_model.trainable_variables
-
-
-class SigmoidModel(FromLogitsModel):
-    def __init__(
-        self, logits_model: tf.keras.Model, with_class_indexing: bool = False, **kwargs: Any
-    ) -> None:
-        """logits_model must accept a list of inputs; the final input optionally indexes classes."""
-        super().__init__(
-            logits_model, tf.math.sigmoid, with_class_indexing, name="sigmoid_tf_model"
-        )
-
-
-class SoftmaxModel(FromLogitsModel):
-    def __init__(self, logits_model: tf.keras.Model, **kwargs: Any) -> None:
-        """logits_model: Must have last axis for classes, even if only one class."""
-        super().__init__(logits_model, tf.nn.softmax, True, name="softmax_tf_model")
-
-
-class LogitsToPredicateModel(tf.keras.Model):
-    """Compatibility wrapper for the deprecated tensor-input logits model API."""
-
-    def __init__(self, logits_model: tf.keras.Model, single_label: bool = True) -> None:
-        warn(
-            "`LogitsToPredicateModel` is deprecated. Use `ltn.Predicate.FromLogits` instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        super().__init__()
-        self.logits_model = logits_model
-        self.to_probs = tf.nn.softmax if single_label else tf.math.sigmoid
-
-    def call(self, inputs: list[tf.Tensor]) -> tf.Tensor:
-        logits = self.logits_model(inputs[0])
-        probabilities = self.to_probs(logits)
-        indices = tf.cast(tf.stack(inputs[1:], axis=1), tf.int32)
-        return tf.gather_nd(probabilities, indices, batch_dims=1)

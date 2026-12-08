@@ -11,7 +11,7 @@ from ltn import core, fuzzy_ops
 
 class ParameterizedLogits(tf.keras.Model):
     def call(self, inputs, scale=1.0, offset=0.0):
-        return inputs[0] * scale + offset
+        return inputs * scale + offset
 
 
 class TestFromLogitsArguments(unittest.TestCase):

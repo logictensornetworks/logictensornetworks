@@ -1,6 +1,5 @@
 import ltn
 from ltn import ops
-from ltn.nn import LogitsToPredicateModel as LogitsToPredicateModel
 
 
 def Pred_equal_strict():

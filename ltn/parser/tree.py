@@ -130,7 +130,7 @@ def free_vars(f, bound=frozenset()) -> list[str]:
     return []
 
 
-def lower_distinct(f: object) -> object:
+def expand_distinct(f: object) -> object:
     """Express pairwise inequality with the ordinary logical nodes after validation."""
     if isinstance(f, Distinct):
         pairs = tuple(
@@ -142,13 +142,13 @@ def lower_distinct(f: object) -> object:
             return Truth(True)
         return pairs[0] if len(pairs) == 1 else Chain("&", pairs)
     if isinstance(f, Not):
-        return Not(lower_distinct(f.arg))
+        return Not(expand_distinct(f.arg))
     if isinstance(f, BinOp):
-        return BinOp(f.op, lower_distinct(f.left), lower_distinct(f.right))
+        return BinOp(f.op, expand_distinct(f.left), expand_distinct(f.right))
     if isinstance(f, Chain):
-        return Chain(f.op, tuple(lower_distinct(arg) for arg in f.args))
+        return Chain(f.op, tuple(expand_distinct(arg) for arg in f.args))
     if isinstance(f, Quant):
-        return Quant(f.kind, f.vars, lower_distinct(f.body), f.sorts)
+        return Quant(f.kind, f.vars, expand_distinct(f.body), f.sorts)
     return f
 
 
@@ -164,12 +164,12 @@ class Problem:
 
     Typed statements populate `types` and `signatures` in declaration/use order. Typed formulas
     need explicit symbol signatures and variable sorts. A reader may specialize `_prepare_formula`
-    to supply its language's defaults before validation. `prepare_formula` applies that same policy
+    to supply its language's defaults before validation. `prepare_formula` applies the same defaults
     to queries without changing the problem's signature.
 
     The common tree uses `$i`, `$o` and `$tType` as its individual, truth and type-declaration
-    markers. Other sort names and literal values are opaque to it; a statement's `language` is
-    metadata, not a choice of validation rules."""
+    markers. Other sort names and literal values have no built-in meaning to it; a statement's
+    `language` is metadata, not a choice of validation rules."""
 
     statements: list[Statement]
     parse_formula: Callable[[str], object]
@@ -195,7 +195,7 @@ class Problem:
                         self._validate_formula(formula, self.signatures)
                     self._collect(formula)
                     if self.typed:
-                        formula = lower_distinct(formula)
+                        formula = expand_distinct(formula)
                 statements.append(dataclasses.replace(statement, formula=formula))
             except (SyntaxError, NotImplementedError) as error:
                 if statement.source is not None:
@@ -237,12 +237,12 @@ class Problem:
         self.prepare_formula(formula)
 
     def prepare_formula(self, formula: object) -> object:
-        """Apply the reader's policy, validate and lower a query without changing the problem."""
+        """Apply the reader's defaults, validate and expand a query without changing the problem."""
         if self.typed:
             signatures = dict(self.signatures)
             formula = self._prepare_formula(formula, signatures)
             self._validate_formula(formula, signatures)
-            return lower_distinct(formula)
+            return expand_distinct(formula)
         return formula
 
     def _prepare_formula(self, formula: object, signatures: dict[str, Signature]) -> object:

@@ -230,53 +230,45 @@ class Predicate(_Model):
         cls,
         logits_model: Any,
         activation_function: str,
-        with_class_indexing=True,
-        **kwargs: Any,
+        with_class_indexing: bool = True,
     ) -> Predicate:
-        r"""Constructor from a model that outputs logits.
+        """Predicate whose truth degrees are the sigmoid or softmax of the logits of a model.
 
-        A model for a predicate `P` classifying individuals `x` into n classes
-        `class_1`, ..., `class_n` will likely output n logits using the same
-        hidden layers.
-
-        This constructor allows to easily define a predicate that can be called
-        using the syntax `P([x,class_i])`.
-
-        Given `logits_model`, the model that outputs logits for `x`, the predicate will:
-        1. Transform the logits into values in [0,1] using either a sigmoid of softmax activation,
-        2. Return the value at the index `class_i` (if `with_class_indexing` is True).
-
-        An important requirement of `logits_model` is that it must receive
-        a list of inputs in argument. That is, `logits_model([x])` must work,
-        instead of `logits_model(x)`. This is how the predicate will call it,
-        even if there is a single argument.
+        A classifier of individuals `x` into n classes usually outputs n logits. With class
+        indexing, the predicate is called as `P([x, class_index])` and returns the truth degree of
+        that class. Without it (sigmoid only), it is called as `P(x)` and the model outputs one
+        logit per individual.
 
         Args:
-            logits_model (Any): Model that outputs logits.
-                Is called using a list of inputs (`logits_model([x1,x2,...])`), even if
-                there is a single input (`logits_model([x])`).
-            activation_function (str): "sigmoid" or "softmax". For softmax activations,
-                `with_class_indexing` is considered True.
-            with_class_indexing (bool, optional): In the case of a sigmoid activation,
-                whether the predicate should support the syntax `P([x,class_i])` (when True),
-                or the syntax `P([x])` (when False). Defaults to True.
+            logits_model: Model that outputs logits. Like the model of a `Predicate`, it is
+                called with a tensor for a single input, `logits_model(x)`, and with a list for
+                several, `logits_model([x, y])`. With class indexing, the class indices are not
+                passed to it.
+            activation_function: "sigmoid" (independent classes) or "softmax" (exclusive classes).
+            with_class_indexing: Whether the last input of the predicate indexes the classes.
+                Softmax requires it.
 
         Raises:
-            ValueError: The activation function is not "sigmoid" or "softmax".
-
-        Returns:
-            Predicate: A `Predicate` object that can be called with the syntax `P([x,class_i])`.
+            ValueError: The activation function is not "sigmoid" or "softmax", or softmax is used
+                without class indexing.
         """
-        if activation_function == "sigmoid":
-            predicate = cls(
-                nn.SigmoidModel(logits_model, with_class_indexing=with_class_indexing, **kwargs)
-            )
-        elif activation_function == "softmax":
-            predicate = cls(nn.SoftmaxModel(logits_model, **kwargs))
-        else:
+        activations = {"sigmoid": ops.sigmoid, "softmax": ops.softmax}
+        if activation_function not in activations:
             raise ValueError(
                 'Computation from logits is implemented only for "sigmoid" or "softmax".'
             )
+        if activation_function == "softmax" and not with_class_indexing:
+            raise ValueError(
+                "A softmax predicate is always called with a class index, `P([x, class_index])`: "
+                "use with_class_indexing=True, or a sigmoid for a predicate without classes."
+            )
+        model = nn.FromLogitsModel(
+            logits_model,
+            activations[activation_function],
+            with_class_indexing,
+            name=f"{activation_function}_tf_model",
+        )
+        predicate = cls(model)
         predicate.logits_model = logits_model
         return predicate
 
@@ -385,14 +377,16 @@ def broadcast_exprs(exprs: list[Expression], in_place: bool = False) -> list[Exp
 
 
 class Wrapper_Connective:
+    formula_class = Formula
+
     def __init__(self, connective_op: Callable) -> None:
         self.connective_op = connective_op
 
     def __call__(self, *wffs: Formula, **kwargs: Any) -> Formula:
         for x in wffs:
-            if not isinstance(x, Formula):
+            if not isinstance(x, self.formula_class):
                 raise TypeError(
-                    f"The operands of a LTN connective should be instances of {Formula}. "
+                    f"The operands of this connective should be instances of {self.formula_class}. "
                     f"Got an instance of {type(x)} instead."
                 )
         wffs = broadcast_exprs(wffs)
@@ -405,11 +399,15 @@ class Wrapper_Connective:
                 f"Could not connect formulas with shapes [{shapes}] "
                 f"and free variables [{free_vars}]."
             ) from err
-        result = Formula(t_result, wffs[0].free_vars)
+        result = self.formula_class(t_result, wffs[0].free_vars)
         return result
 
 
 class Wrapper_Quantifier:
+    formula_class = Formula
+    # truth value of a quantifier over an empty domain
+    empty_semantics = {"forall": 1.0, "exists": 0.0}
+
     def __init__(self, aggreg_op: Callable, semantics: str) -> None:
         self.aggreg_op = aggreg_op
         if semantics not in ["forall", "exists"]:
@@ -430,9 +428,9 @@ class Wrapper_Quantifier:
                     f"The quantified variables should be instances of {Variable}. "
                     f"Got an instance of {type(x)} instead."
                 )
-        if not isinstance(wff, Formula):
+        if not isinstance(wff, self.formula_class):
             raise TypeError(
-                f"The quantified expression should be an instance of {Formula}. "
+                f"The quantified expression should be an instance of {self.formula_class}. "
                 f"Got an instance of {type(wff)} instead."
             )
         aggreg_vars = set([var.free_vars[0] for var in variables])
@@ -465,9 +463,7 @@ class Wrapper_Quantifier:
             non_empty = ops.reduce_any(
                 dense_mask, axis=aggreg_axes, keepdims=kwargs.get("keepdims", False)
             )
-            empty_semantics = 1.0 if self.semantics == "forall" else 0.0
-            t_result = ops.where(non_empty, t_result, empty_semantics)
-
+            t_result = ops.where(non_empty, t_result, self.empty_semantics[self.semantics])
         else:
             aggreg_axes = [wff.free_vars.index(var) for var in aggreg_vars]
             t_result = self.aggreg_op(wff.tensor, axis=aggreg_axes, **kwargs)
@@ -475,24 +471,30 @@ class Wrapper_Quantifier:
             # it keeps gradients finite: they flow back to an empty tensor, so the NaN never
             # reaches a weight. This avoids a conditional graph branch at every quantifier.
             empty_domain = ops.reduce_any(ops.gather(ops.shape(wff.tensor), aggreg_axes) == 0)
-            empty_semantics = 1.0 if self.semantics == "forall" else 0.0
-            t_result = ops.where(empty_domain, empty_semantics, t_result)
+            t_result = ops.where(empty_domain, self.empty_semantics[self.semantics], t_result)
         free_vars_remaining = [var for var in wff.free_vars if var not in aggreg_vars]
-        result = Formula(t_result, free_vars_remaining)
+        result = self.formula_class(t_result, free_vars_remaining)
         undiag(*variables)
         return result
 
 
 class Wrapper_Formula_Aggregator:
+    formula_class = Formula
+
     def __init__(self, aggreg_op: Callable) -> None:
         self.aggreg_op = aggreg_op
 
     def __call__(self, wffs: list[Formula], **kwargs: Any) -> Formula:
         for wff in wffs:
+            if not isinstance(wff, self.formula_class):
+                raise TypeError(
+                    f"The aggregated formulas should be instances of {self.formula_class}. "
+                    f"Got an instance of {type(wff)} instead."
+                )
             if wff.free_vars:  # list not empty
                 raise ValueError("Some formulas still contain free variables.")
         t_result = self.aggreg_op(ops.stack(as_tensors(wffs)), **kwargs)
-        result = Formula(t_result, free_vars=[])
+        result = self.formula_class(t_result, free_vars=[])
         return result
 
 
@@ -524,8 +526,3 @@ def transpose_free_vars(
     return expr
 
 
-# Compatibility names retained for callers of the original TensorFlow helpers.
-tf_LambdaModel = nn.LambdaModel
-_FromLogitsModel = nn.FromLogitsModel
-_SigmoidTfModel = nn.SigmoidModel
-_SoftmaxTfModel = nn.SoftmaxModel

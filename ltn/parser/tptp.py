@@ -184,19 +184,19 @@ class _SyntaxTree(lark.Transformer):
         return Distinct(args)
 
     def unsupported_txf_functor(self, word):
-        raise NotImplementedError(f"The TXF construct {word} is not supported.")
+        raise NotImplementedError(f"The extended typed construct {word} is not supported.")
 
     def unsupported_boolean_argument(self, *parts):
-        raise NotImplementedError("TXF Boolean terms are not supported.")
+        raise NotImplementedError("Formulas used as terms are not supported.")
 
     def unsupported_boolean_argument_operator(self, word):
-        raise NotImplementedError(f"TXF Boolean terms using {word} are not supported.")
+        raise NotImplementedError(f"Formulas used as terms ({word}) are not supported.")
 
     def unsupported_type_quantifier(self, word):
         raise NotImplementedError(f"Polymorphic quantification {word} is not supported.")
 
     def unsupported_tuple_start(self):
-        raise NotImplementedError("TXF tuples are not supported.")
+        raise NotImplementedError("Tuple types are not supported.")
 
     def unsupported_type_variable(self, word):
         raise NotImplementedError(f"The polymorphic type variable {word} is not supported.")
@@ -241,7 +241,7 @@ class _SyntaxTree(lark.Transformer):
 
     def tff_unsupported_term(self, word, *args) -> Refused:
         if word in ("$true", "$false"):
-            return Refused(NotImplementedError("TXF Boolean terms are not supported."))
+            return Refused(NotImplementedError("Formulas used as terms are not supported."))
         return self.fof_unsupported_term(word, *args)
 
     def fof_sequent(self, *parts) -> Refused:
