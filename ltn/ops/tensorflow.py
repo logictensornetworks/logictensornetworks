@@ -63,6 +63,7 @@ random_uniform = tf.random.uniform
 clip_by_value = tf.clip_by_value
 sigmoid = tf.math.sigmoid
 softmax = tf.nn.softmax
+argmax = tf.argmax
 elu = tf.nn.elu
 stop_gradient = tf.stop_gradient
 is_tensor = tf.is_tensor
@@ -170,3 +171,17 @@ def masked_aggregate(
             [1 if a in axes else dimensions[a] for a in builtins.range(len(values.shape))]
         )
     return tf.reshape(result, output_shape)
+
+
+def select_classes(values: tf.Tensor, indices: Any, batch_dims: int) -> tf.Tensor:
+    """values[b..., indices[b..., e...]]: one class per index, without copying the classes.
+
+    `values` has `batch_dims` axes, then a class axis; `indices` starts with the same axes.
+    """
+    indices = tf.cast(indices, tf.float32)
+    n_classes = tf.cast(tf.shape(values)[batch_dims], tf.float32)
+    tf.debugging.assert_equal(indices, tf.round(indices), message="Class indices must be integers.")
+    tf.debugging.assert_greater_equal(indices, 0.0, message="Class indices must be >= 0.")
+    tf.debugging.assert_less(indices, n_classes, message="Class indices must be < n_classes.")
+    indices = tf.cast(indices, tf.int32)
+    return tf.gather(values, indices, axis=batch_dims, batch_dims=batch_dims)
