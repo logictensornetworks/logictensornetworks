@@ -561,10 +561,12 @@ class Grounding:
                 for name, sort in zip(f.vars, f.sorts, strict=True):
                     if name not in free:
                         continue
-                    label, suffix = name, 0
+                    # Source names need not obey internal Variable label restrictions.
+                    base = f"_{name}" if name.startswith(("diag", "_flat")) else name
+                    label, suffix = base, 0
                     while label in labels:
                         suffix += 1
-                        label = f"{name}_{suffix}"
+                        label = f"{base}_{suffix}"
                     labels.add(label)
                     bound[name] = make_variable(label, sort)
             else:
