@@ -103,7 +103,7 @@ class TestTFFTypes(unittest.TestCase):
         self.assertEqual(free_vars(problem.with_role("axiom")[0].formula), [])
         problem.parse_formula("! [X: item] : ? [X: person] : owns(X,book)")
 
-    def test_distinct_is_lowered_to_pairwise_inequalities(self) -> None:
+    def test_distinct_expands_to_pairwise_inequalities(self) -> None:
         problem = tptp.parse(
             TYPES + "tff(d, axiom, $distinct(alice,friend(alice),friend(friend(alice))))."
         )

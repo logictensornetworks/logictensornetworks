@@ -19,8 +19,8 @@ _CORE_EXPORTS = (
     "diag_lock",
     "undiag",
 )
-_MODULES = ("core", "fuzzy_ops", "utils", "ops", "nn", "training")
-__all__ = [*_CORE_EXPORTS, "fuzzy_ops", "utils", "get_backend", "set_backend"]
+_MODULES = ("core", "fuzzy_ops", "log", "utils", "ops", "nn", "training")
+__all__ = [*_CORE_EXPORTS, "fuzzy_ops", "log", "utils", "get_backend", "set_backend"]
 
 
 def __getattr__(name: str) -> Any:

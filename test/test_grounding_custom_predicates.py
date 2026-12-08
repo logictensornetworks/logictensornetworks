@@ -12,13 +12,13 @@ pytest.importorskip("lark")
 from ltn.parser import Grounding, tptp
 
 
-class _ListLogits(tf.keras.Model):
+class _Logits(tf.keras.Model):
     def __init__(self) -> None:
-        super().__init__(name="list_logits")
+        super().__init__(name="logits")
         self.dense = tf.keras.layers.Dense(1, kernel_initializer="ones", bias_initializer="zeros")
 
-    def call(self, inputs: list[tf.Tensor]) -> tf.Tensor:
-        return self.dense(inputs[0])
+    def call(self, inputs: tf.Tensor) -> tf.Tensor:
+        return self.dense(inputs)
 
 
 def _list_grounding(role: str = "axiom") -> Grounding:
@@ -29,7 +29,7 @@ def _list_grounding(role: str = "axiom") -> Grounding:
     grounding.constants["a"] = ltn.Constant([1.0], trainable=False)
     grounding.constants["b"] = ltn.Constant([2.0], trainable=False)
     grounding.predicates["p"] = ltn.Predicate.FromLogits(
-        _ListLogits(), activation_function="sigmoid", with_class_indexing=False
+        _Logits(), activation_function="sigmoid", with_class_indexing=False
     )
     return grounding
 

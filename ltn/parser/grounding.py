@@ -45,9 +45,10 @@ class Grounding:
     individuals in `domain` and, with `herbrand_depth` > 0, over the functions applied to them up
     to that depth. Every part of it can be replaced before training.
 
-    For typed problems, `domains` maps each sort to a sequence of constant names or closed LTN
-    terms. Defaults contain the declared constants of that sort; `domain` supplies the default
-    $i individuals. Trainable constants supplied directly in `domains` are optimized too.
+    For typed problems, `domains` maps each sort to a sequence of constant names or LTN terms
+    without free variables. Defaults contain the declared constants of that sort; `domain`
+    supplies the default $i individuals. Trainable constants supplied directly in `domains` are
+    optimized too.
 
     Constants that the problem interprets as themselves, such as TPTP's numbers and distinct
     objects, share a grounding when their values and sorts are equal. An equation between two
@@ -170,7 +171,7 @@ class Grounding:
                 raise ValueError(f"Unknown domain sort {sort}.")
 
     def _domain_builder(self, training: bool) -> Callable[[str], list[ltn.core.Term]]:
-        """Memoize each needed sort/depth within one evaluation, preserving its gradients."""
+        """Cache each needed type and depth within one evaluation, preserving its gradients."""
         cache = {}
         evaluated = {}
 
@@ -206,7 +207,9 @@ class Grounding:
                             )
                         individual = self.constants[individual]
                     if not isinstance(individual, ltn.core.Term) or individual.free_vars:
-                        raise ValueError(f"Domain {sort} must contain closed individual terms.")
+                        raise ValueError(
+                            f"Domain {sort} must contain terms without free variables."
+                        )
                     # A domain is a sequence: repeated individuals keep their weight.
                     result["individual", sort, index] = lambda value=individual: value
             else:
@@ -486,8 +489,7 @@ class Grounding:
     def _apply(
         symbol: ltn.Predicate | ltn.Function, args: list, training: bool
     ) -> ltn.core.Expression:
-        """FromLogits keeps its list input, including for a single argument."""
-        inputs = args[0] if len(args) == 1 and not hasattr(symbol, "logits_model") else args
+        inputs = args[0] if len(args) == 1 else args
         return symbol(inputs, training=training)
 
     def _eval(self, f, env: dict, make_variable, training: bool):

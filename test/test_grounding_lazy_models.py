@@ -17,8 +17,8 @@ class _UnaryLogits(tf.keras.Model):
         super().__init__(name="unary_logits")
         self.network = network
 
-    def call(self, inputs: list[tf.Tensor], training: bool = False) -> tf.Tensor:
-        return self.network(inputs[0], training=training)
+    def call(self, inputs: tf.Tensor, training: bool = False) -> tf.Tensor:
+        return self.network(inputs, training=training)
 
 
 def lazy_grounding(symbol: str, role: str = "axiom") -> tuple[Grounding, tf.keras.Model, str]:
@@ -137,9 +137,9 @@ class _NestedLazyModel(tf.keras.Model):
         # The ready branch is built in __init__; the other branch remains unused.
         super().build(input_shape)
 
-    def call(self, inputs: list[tf.Tensor]) -> tf.Tensor:
-        # FromLogits supplies a list; the other branch deliberately stays lazy.
-        return self.ready(inputs[0]) + self.offset
+    def call(self, inputs: tf.Tensor) -> tf.Tensor:
+        # The other branch deliberately stays lazy.
+        return self.ready(inputs) + self.offset
 
 
 class TestNestedLazyModels(unittest.TestCase):

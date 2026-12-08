@@ -41,6 +41,13 @@ divide = tf.divide
 divide_no_nan = tf.math.divide_no_nan
 pow = tf.pow
 log = tf.math.log
+log1p = tf.math.log1p
+expm1 = tf.math.expm1
+log_sigmoid = tf.math.log_sigmoid
+log_softmax = tf.nn.log_softmax
+reduce_logsumexp = tf.reduce_logsumexp
+is_finite = tf.math.is_finite
+squeeze = tf.squeeze
 exp = tf.exp
 square = tf.square
 sqrt = tf.sqrt
@@ -150,11 +157,12 @@ def masked_aggregate(
     axes = [a % len(values.shape) for a in axes]
     remaining = [a for a in builtins.range(len(values.shape)) if a not in axes]
     dimensions = tf.shape(values)
-    output_shape = tf.gather(dimensions, remaining)
+    # an explicit dtype: an empty list (every axis aggregated) would otherwise become float32
+    output_shape = tf.gather(dimensions, tf.constant(remaining, dtype=tf.int32))
     ordered = tf.transpose(values, remaining + axes)
     ordered_mask = tf.transpose(tf.broadcast_to(mask, dimensions), remaining + axes)
     rows = tf.reduce_prod(output_shape)
-    columns = tf.reduce_prod(tf.gather(dimensions, axes))
+    columns = tf.reduce_prod(tf.gather(dimensions, tf.constant(axes, dtype=tf.int32)))
     selected = tf.ragged.boolean_mask(
         tf.reshape(ordered, [rows, columns]), tf.reshape(ordered_mask, [rows, columns])
     )

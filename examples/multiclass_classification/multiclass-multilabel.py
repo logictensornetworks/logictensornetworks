@@ -59,7 +59,7 @@ class MLP(tf.keras.Model):
         self.dense_class = tf.keras.layers.Dense(n_classes)
         
     def call(self, inputs):
-        x = inputs[0]
+        x = inputs
         for dense in self.denses:
             x = dense(x)
         return self.dense_class(x)
@@ -184,7 +184,7 @@ def train_step(features, labels_sex, labels_color):
     optimizer.apply_gradients(zip(gradients, p.trainable_variables))
     metrics_dict['train_sat_kb'](sat)
     # accuracy
-    predictions = logits_model([features])
+    predictions = logits_model(features)
     labels_male = (labels_sex == "M")
     labels_female = (labels_sex == "F")
     labels_blue = (labels_color == "B")
@@ -201,7 +201,7 @@ def test_step(features, labels_sex, labels_color):
     metrics_dict['test_sat_phi2'](sat_phi2(features))
     metrics_dict['test_sat_phi3'](sat_phi3(features))
     # accuracy
-    predictions = logits_model([features])
+    predictions = logits_model(features)
     labels_male = (labels_sex == "M")
     labels_female = (labels_sex == "F")
     labels_blue = (labels_color == "B")

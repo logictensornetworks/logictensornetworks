@@ -105,9 +105,10 @@ class TestBackendModels(unittest.TestCase):
                     self.dropout = torch.nn.Dropout(0.5)
                     self.observed = []
                 def forward(self, inputs, scale=1.0, offset=0.0):
-                    assert isinstance(inputs, list)
+                    # a single input is passed as a tensor, like to other models
+                    assert isinstance(inputs, torch.Tensor)
                     self.observed.append((self.training,self.dropout.training,self.linear.training))
-                    return self.linear(self.dropout(inputs[0])) * scale + offset
+                    return self.linear(self.dropout(inputs)) * scale + offset
 
             torch.manual_seed(4)
             values = torch.tensor([[0.1,0.2],[0.3,0.4]], requires_grad=True)
@@ -185,7 +186,7 @@ class TestBackendModels(unittest.TestCase):
 
             class Logits(torch.nn.Module):
                 def forward(self, inputs):
-                    return torch.zeros((inputs[0].shape[0],3))
+                    return torch.zeros((inputs.shape[0],3))
             x = ltn.Variable('x',[[0.2],[0.4]])
             for activation in ('sigmoid','softmax'):
                 predicate = ltn.Predicate.FromLogits(Logits(),activation)
@@ -200,7 +201,7 @@ class TestBackendModels(unittest.TestCase):
             class MatrixLogits(torch.nn.Module):
                 def forward(self, inputs):
                     return torch.arange(6,dtype=torch.float32).reshape(1,2,3).expand(
-                        inputs[0].shape[0],-1,-1
+                        inputs.shape[0],-1,-1
                     )
             predicate = ltn.Predicate.FromLogits(MatrixLogits(),'sigmoid')
             chosen = ltn.Constant([1,2],False)
@@ -264,4 +265,21 @@ class TestBackendModels(unittest.TestCase):
             assert result.tensor == 1
             grads = torch.autograd.grad(result.tensor,list(model.parameters()))
             assert all(torch.isfinite(g).all() and (g==0).all() for g in grads)
+        """)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
+    def test_torch_optimizers_keep_propositions_in_truth_range(self) -> None:
+        self.run_torch("""
+            import torch
+            import ltn
+
+            # like Keras optimizers with TensorFlow, any torch optimizer applies the constraint
+            for optimizer_class in (torch.optim.SGD, torch.optim.Adam):
+                a = ltn.Proposition(0.5, trainable=True)
+                b = ltn.Proposition(0.5, trainable=True)
+                optimizer = optimizer_class([a.tensor, b.tensor], lr=5.0)
+                loss = b.tensor - a.tensor
+                loss.backward()
+                optimizer.step()
+                assert a.tensor.item() == 1.0 and b.tensor.item() == 0.0, (a.tensor, b.tensor)
         """)

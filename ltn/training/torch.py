@@ -25,13 +25,6 @@ def _update(
         if loss.requires_grad and backward_params:
             loss.backward(inputs=backward_params)
             optimizer.step()
-            with torch.no_grad():
-                for proposition in grounding.propositions.values():
-                    if (
-                        getattr(proposition, "_trainable", True)
-                        and proposition.tensor.requires_grad
-                    ):
-                        proposition.tensor.clamp_(0.0, 1.0)
     return optimizer
 
 
@@ -42,32 +35,17 @@ def train(
     reuse_graph: bool,
     statements: list[Statement],
 ) -> float:
-    """Maximize satisfaction eagerly; reuse retains the optimizer rather than a graph."""
-    kept_step, kept_optimizer, kept_statements = getattr(
-        grounding, "_kept_step", (None, None, None)
-    )
+    """Maximize satisfaction eagerly; there is no graph, so reuse keeps only the optimizer."""
+    kept_optimizer, kept_statements = getattr(grounding, "_kept_optimizer", (None, None))
     key = tuple(statements)
     if reuse_graph and key == kept_statements:
         optimizer = optimizer or kept_optimizer
-
-    def step() -> tuple[float, torch.optim.Optimizer | None]:
-        nonlocal optimizer
+    for _ in range(steps):
         sat = grounding.sat(statements, training=True)
         result = sat.detach().item()
         optimizer = _update(grounding, 1.0 - sat, optimizer)
-        return result, optimizer
-
-    if (
-        reuse_graph
-        and kept_step is not None
-        and optimizer is kept_optimizer
-        and key == kept_statements
-    ):
-        step = kept_step
-    for _ in range(steps):
-        result, optimizer = step()
     if reuse_graph:
-        grounding._kept_step = step, optimizer, key
+        grounding._kept_optimizer = optimizer, key
     return result
 
 

@@ -29,8 +29,8 @@ comparing backends.
 
 This complete example learns to satisfy `p` for two samples. The model returns
 logits; `Predicate.FromLogits` supplies the sigmoid and preserves access to logits
-for log-space operators. As with TensorFlow, a logits model receives a list of
-inputs, even when there is only one logical argument.
+for log-space operators (`ltn.log`). As with other models, a logits model receives
+a tensor for a single input and a list for several.
 
 ```python
 import ltn
@@ -48,7 +48,7 @@ class Score(torch.nn.Module):
         torch.nn.init.zeros_(self.linear.bias)
 
     def forward(self, inputs):
-        return self.linear(inputs[0])
+        return self.linear(inputs)
 
 
 problem = tptp.parse("""
@@ -106,7 +106,10 @@ on PyTorch. Both use the same formula semantics and domain configuration; see th
 [parser guide](../ltn/parser/README.md) for their return values and options.
 
 On TensorFlow, `reuse_graph=True` retains the traced training step and optimizer.
-On PyTorch, it retains the optimizer and eager step callable; each step builds a
-fresh autograd graph. Replacing trainable parameters requires a new optimizer.
-The built-in training and refutation helpers keep trainable propositions in
-`[0, 1]`; a custom PyTorch training loop must apply that constraint itself.
+On PyTorch, there is no graph to keep: it retains the optimizer, and each step builds
+a fresh autograd graph. Replacing trainable parameters requires a new optimizer.
+Trainable propositions stay in `[0, 1]` on both backends: Keras optimizers apply the
+variable's constraint, and LTN registers a hook that clips them after every
+`torch.optim` step, including in custom training loops.
+
+Log-space LTN (`ltn.log`) works on both backends.

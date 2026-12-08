@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from typing import Any
-from warnings import warn
 
 import torch
 from torch import nn
@@ -116,11 +115,16 @@ class LambdaModel(nn.Module):
 
 
 class FromLogitsModel(nn.Module):
-    """Transform a list-input logits model and optionally select one class per individual."""
+    """Apply an activation to the logits of a model, optionally selecting one class each."""
 
     def __init__(
-        self, logits_model: Callable, activation: Callable, with_class_indexing: bool
+        self,
+        logits_model: Callable,
+        activation: Callable,
+        with_class_indexing: bool,
+        name: str | None = None,
     ) -> None:
+        """`name` is accepted for parity with the Keras wrapper, which needs one."""
         super().__init__()
         validate_model(logits_model)
         self.logits_model = logits_model
@@ -135,45 +139,11 @@ class FromLogitsModel(nn.Module):
         **kwargs: Any,
     ) -> torch.Tensor:
         logits_inputs = inputs[:-1] if self.with_class_indexing else inputs
+        # like other models: a list only for several inputs
+        if isinstance(logits_inputs, (list, tuple)) and len(logits_inputs) == 1:
+            logits_inputs = logits_inputs[0]
         logits = call_model(self.logits_model, logits_inputs, *args, training=training, **kwargs)
         truth_degrees = self.activation(logits)
         if not self.with_class_indexing:
             return truth_degrees
         return _select_classes(truth_degrees, inputs[-1])
-
-
-class SigmoidModel(FromLogitsModel):
-    """Apply sigmoid to a native logits model, optionally indexing classes."""
-
-    def __init__(
-        self, logits_model: Callable, with_class_indexing: bool = False, **kwargs: Any
-    ) -> None:
-        super().__init__(logits_model, torch.sigmoid, with_class_indexing)
-
-
-class SoftmaxModel(FromLogitsModel):
-    """Apply softmax and index a class for each individual."""
-
-    def __init__(self, logits_model: Callable, **kwargs: Any) -> None:
-        super().__init__(logits_model, lambda values: torch.softmax(values, dim=-1), True)
-
-
-class LogitsToPredicateModel(nn.Module):
-    """Compatibility wrapper for the deprecated tensor-input logits model API."""
-
-    def __init__(self, logits_model: Callable, single_label: bool = True) -> None:
-        warn(
-            "`LogitsToPredicateModel` is deprecated. Use `ltn.Predicate.FromLogits` instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        super().__init__()
-        validate_model(logits_model)
-        self.logits_model = logits_model
-        self.to_probs = (
-            (lambda values: torch.softmax(values, dim=-1)) if single_label else torch.sigmoid
-        )
-
-    def forward(self, inputs: list[torch.Tensor]) -> torch.Tensor:
-        probabilities = self.to_probs(self.logits_model(inputs[0]))
-        return _select_classes(probabilities, torch.stack(inputs[1:], dim=1))

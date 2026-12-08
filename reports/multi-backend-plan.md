@@ -17,6 +17,7 @@ steps have TensorFlow and PyTorch adapters.
 | Tensor operations | `ltn/ops/{tensorflow,torch}.py` | Native tensors, shape/broadcast/index operations, reductions and differentiation support |
 | Models | `ltn/nn/{tensorflow,torch}.py` | Keras or `nn.Module` factories, logits, parameter collection and call-mode handling |
 | Real Logic | `ltn/core.py`, `ltn/fuzzy_ops.py`, `ltn/utils.py` | Shared expressions, connectives, dense masked aggregation and equality predicates |
+| Log-space LTN | `ltn/log/` | Shared log-space predicates, connectives and quantifiers, through `ltn.ops` |
 | Syntax | `ltn/parser/tree.py`, `tptp.py`, `tptp.lark` | Backend-free parsing, types, signatures and reader-specific normalization |
 | Grounding | `ltn/parser/grounding.py` | Shared symbol/domain management, evaluation and satisfaction/refutation objectives |
 | Optimization | `ltn/training/{tensorflow,torch}.py` | Native optimizers, gradient steps and backend-specific reuse behavior |
@@ -41,8 +42,8 @@ round-trip through NumPy. `trainable_variables` exposes TensorFlow variables or
 PyTorch parameters, deduplicated where symbols share a parameter.
 
 Model factories use Keras on TensorFlow and `torch.nn.Module` on PyTorch.
-Custom modules retain their native parameters. Logits models receive lists of
-arguments, matching the existing TensorFlow contract. Evaluation/training mode is
+Custom modules retain their native parameters. Logits models receive a tensor for
+one argument and a list for several, like other models (#75). Evaluation/training mode is
 forwarded by the adapter and restored after calls, including heterogeneous
 PyTorch submodule modes.
 
@@ -54,11 +55,14 @@ Grounding optimization stays behind training adapters. TensorFlow keeps
 `GradientTape`, Keras optimizers and traced steps. PyTorch runs eager forward and
 backward passes with native optimizers. Default optimizers are created after the
 first forward pass so lazily created model parameters participate in learning.
-Training and refutation apply proposition constraints after optimization.
+Proposition constraints: Keras optimizers apply `tf.Variable.constraint`. On PyTorch,
+`ops.torch.variable` stores the constraint on the parameter, and a global
+`register_optimizer_step_post_hook` in `ltn/ops/torch.py` applies it after every
+`torch.optim` step, so custom loops behave like Keras.
 
 `reuse_graph=True` preserves the TensorFlow traced step and optimizer. For
-PyTorch it preserves the eager step callable and optimizer state, without keeping
-an autograd graph or invoking `torch.compile`. Each eager step rereads the
+PyTorch it preserves only the optimizer state: there is no autograd graph to keep,
+and `torch.compile` is not used (#86). Each eager step rereads the
 current grounding. Replacing parameter objects requires a fresh optimizer.
 Training returns the last pre-update satisfaction; refutation reevaluates its
 final satisfaction and query truth after the last update.
