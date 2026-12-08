@@ -75,6 +75,25 @@ def is_trainable(value: Any) -> builtins.bool:
     return isinstance(value, torch.Tensor) and value.requires_grad and value.is_leaf
 
 
+def align_scalar_devices(values: Sequence[Any]) -> list[torch.Tensor]:
+    """Place fixed CPU scalars with a common non-CPU logical operand.
+
+    Preserve explicit placement for vectors, gradient-bearing tensors, and mixtures
+    of accelerator devices. Their compatibility remains the native operation's decision.
+    """
+    tensors = [convert_to_tensor(value) for value in values]
+    devices = {tensor.device for tensor in tensors if tensor.device.type != "cpu"}
+    if len(devices) != 1:
+        return tensors
+    device = next(iter(devices))
+    return [
+        tensor.to(device=device)
+        if tensor.device.type == "cpu" and tensor.ndim == 0 and not tensor.requires_grad
+        else tensor
+        for tensor in tensors
+    ]
+
+
 def to_numpy(value: torch.Tensor) -> np.ndarray:
     """Read a native tensor without retaining its autograd graph."""
     return value.detach().cpu().numpy()
