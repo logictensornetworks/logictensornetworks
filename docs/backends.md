@@ -29,8 +29,8 @@ comparing backends.
 
 This complete example learns to satisfy `p` for two samples. The model returns
 logits; `Predicate.FromLogits` supplies the sigmoid and preserves access to logits
-for log-space operators. As with TensorFlow, a logits model receives a list of
-inputs, even when there is only one logical argument.
+for log-space operators (`ltn.log`). As with other models, a logits model receives
+a tensor for a single input and a list for several.
 
 ```python
 import ltn
@@ -48,7 +48,7 @@ class Score(torch.nn.Module):
         torch.nn.init.zeros_(self.linear.bias)
 
     def forward(self, inputs):
-        return self.linear(inputs[0])
+        return self.linear(inputs)
 
 
 problem = tptp.parse("""

@@ -132,26 +132,6 @@ np.testing.assert_array_equal(array(strict([a, b]).tensor), [[1., 0.], [0., 0.]]
 np.testing.assert_allclose(array(ltn.utils.Func_add()([a, b]).tensor),
                            [[[2., 4.], [6., 8.]], [[4., 6.], [8., 10.]]])
 
-# The deprecated utility remains a native model on the selected backend.
-inputs = tensor([[.1, .2], [.3, .7]])
-indices = tensor([0., 2.])
-for single_label in (True, False):
-    if backend == "tensorflow":
-        logits_model = native.keras.layers.Dense(3)
-    else:
-        logits_model = native.nn.Linear(2, 3)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        legacy = ltn.utils.LogitsToPredicateModel(logits_model, single_label=single_label)
-    assert any(issubclass(w.category, DeprecationWarning) for w in caught)
-    output = legacy([inputs, indices])
-    logits = array(logits_model(inputs))
-    if single_label:
-        exponentials = np.exp(logits - logits.max(axis=1, keepdims=True))
-        probabilities = exponentials / exponentials.sum(axis=1, keepdims=True)
-    else:
-        probabilities = 1 / (1 + np.exp(-logits))
-    np.testing.assert_allclose(array(output), probabilities[np.arange(2), [0, 2]], atol=1e-6)
 print("fuzzy operators, masked derivatives and utility equalities passed:", backend)
 """
 

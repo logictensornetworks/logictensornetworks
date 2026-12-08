@@ -115,7 +115,7 @@ class LambdaModel(nn.Module):
 
 
 class FromLogitsModel(nn.Module):
-    """Apply an activation to the logits of a model, optionally selecting one class per individual."""
+    """Apply an activation to the logits of a model, optionally selecting one class each."""
 
     def __init__(
         self,

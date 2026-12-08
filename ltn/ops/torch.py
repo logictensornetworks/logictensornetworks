@@ -332,6 +332,36 @@ def divide_no_nan(left: Any, right: Any) -> torch.Tensor:
     return torch.where(nonzero, left / safe, torch.zeros_like(left / safe))
 
 
+def reduce_logsumexp(
+    value: Any,
+    axis: int | Sequence[int] | torch.Tensor | None = None,
+    keepdims: builtins.bool = False,
+) -> torch.Tensor:
+    """log(sum(exp(value))) over the selected dimensions, computed stably."""
+    return _reduce(value, axis, keepdims, torch.logsumexp)
+
+
+def squeeze(value: Any, axis: int | Sequence[int] | None = None) -> torch.Tensor:
+    """Remove singleton dimensions, all of them when no axis is given."""
+    value = convert_to_tensor(value)
+    return value.squeeze() if axis is None else value.squeeze(_axes(value, axis))
+
+
+def softmax(value: Any) -> torch.Tensor:
+    """Softmax over the last dimension, like TensorFlow's default."""
+    return torch.softmax(convert_to_tensor(value), dim=-1)
+
+
+def log_softmax(value: Any) -> torch.Tensor:
+    """Log-softmax over the last dimension, like TensorFlow's default."""
+    return torch.log_softmax(convert_to_tensor(value), dim=-1)
+
+
+def stop_gradient(value: Any) -> torch.Tensor:
+    """The value, without its autograd history."""
+    return convert_to_tensor(value).detach()
+
+
 def random_uniform(
     shape: Sequence[int] | torch.Tensor,
     minval: float = 0.0,
@@ -377,6 +407,10 @@ multiply = torch.multiply
 divide = torch.divide
 pow = torch.pow
 log = torch.log
+log1p = torch.log1p
+expm1 = torch.expm1
+log_sigmoid = torch.nn.functional.logsigmoid
+is_finite = torch.isfinite
 exp = torch.exp
 square = torch.square
 sqrt = torch.sqrt

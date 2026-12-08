@@ -17,6 +17,7 @@ steps have TensorFlow and PyTorch adapters.
 | Tensor operations | `ltn/ops/{tensorflow,torch}.py` | Native tensors, shape/broadcast/index operations, reductions and differentiation support |
 | Models | `ltn/nn/{tensorflow,torch}.py` | Keras or `nn.Module` factories, logits, parameter collection and call-mode handling |
 | Real Logic | `ltn/core.py`, `ltn/fuzzy_ops.py`, `ltn/utils.py` | Shared expressions, connectives, dense masked aggregation and equality predicates |
+| Log-space LTN | `ltn/log/` | Shared log-space predicates, connectives and quantifiers, through `ltn.ops` |
 | Syntax | `ltn/parser/tree.py`, `tptp.py`, `tptp.lark` | Backend-free parsing, types, signatures and reader-specific normalization |
 | Grounding | `ltn/parser/grounding.py` | Shared symbol/domain management, evaluation and satisfaction/refutation objectives |
 | Optimization | `ltn/training/{tensorflow,torch}.py` | Native optimizers, gradient steps and backend-specific reuse behavior |
@@ -41,8 +42,8 @@ round-trip through NumPy. `trainable_variables` exposes TensorFlow variables or
 PyTorch parameters, deduplicated where symbols share a parameter.
 
 Model factories use Keras on TensorFlow and `torch.nn.Module` on PyTorch.
-Custom modules retain their native parameters. Logits models receive lists of
-arguments, matching the existing TensorFlow contract. Evaluation/training mode is
+Custom modules retain their native parameters. Logits models receive a tensor for
+one argument and a list for several, like other models (#75). Evaluation/training mode is
 forwarded by the adapter and restored after calls, including heterogeneous
 PyTorch submodule modes.
 

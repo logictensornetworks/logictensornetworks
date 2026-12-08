@@ -524,5 +524,3 @@ def transpose_free_vars(
     expr.tensor = ops.transpose(expr.tensor, perm)
     expr.free_vars = new_var_order
     return expr
-
-
