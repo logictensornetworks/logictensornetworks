@@ -221,9 +221,43 @@ class Predicate(_Model):
                         f"The input to a LTN Predicate should be instances of {Term}. "
                         f"Got an instance of {type(x)} instead."
                     )
-        expr = super().__call__(inputs, *args, **kwargs)
+        call = self.model if isinstance(self.model, _LogitsActivation) else super().__call__
+        expr = call(inputs, *args, **kwargs)
         wff = Formula(expr.tensor, expr.free_vars)
         return wff
+
+    @property
+    def trainable_variables(self) -> list[Any]:
+        if isinstance(self.model, _LogitsActivation):
+            return []
+        return super().trainable_variables
+
+    @classmethod
+    def Sigmoid(cls) -> Predicate:
+        """Weightless predicate: the sigmoid of a term of logits, for independent classes.
+
+        Called as `P([logits, class_index])`, like `Softmax`, or as `P(logits)` when the logits
+        term has one logit per individual (with or without a class axis of size one).
+        """
+        return cls(_LogitsActivation(ops.sigmoid, index_required=False))
+
+    @classmethod
+    def Softmax(cls) -> Predicate:
+        """Weightless predicate: the softmax of a term of logits, for exclusive classes.
+
+        The logits come from a `Function`, e.g. `logits = ltn.Function(model)`, and the predicate
+        is called as `P([logits(x), class_index])`. Computing `scores = logits(x)` once and reusing
+        it for several classes or formulas runs the model once per individual.
+
+        The logits term has one class axis after its free variables. The class index is a term
+        with one integer per individual, in [0, number of classes):
+        - a `Constant` selects the same class for every individual;
+        - a `Variable` with its own label selects each of its classes for every individual
+          (the result has the free variables of the logits, then the label of the index);
+        - a `Variable` diagonally quantified with a variable of the logits (`ltn.diag`) selects
+          one class per individual of that variable, e.g. the label of each sample.
+        """
+        return cls(_LogitsActivation(ops.softmax, index_required=True))
 
     @classmethod
     def FromLogits(
@@ -524,3 +558,54 @@ def transpose_free_vars(
     expr.tensor = ops.transpose(expr.tensor, perm)
     expr.free_vars = new_var_order
     return expr
+
+
+class _LogitsActivation:
+    """The weightless model of `Predicate.Sigmoid` and `Predicate.Softmax`.
+
+    It applies `activation` to the class axis of a term of logits, then selects the class given
+    by the index of each individual, without copying the class vector for each index.
+    """
+
+    def __init__(self, activation: Callable, index_required: bool) -> None:
+        self.activation = activation
+        self.index_required = index_required
+
+    def __call__(self, inputs: Term | list[Term]) -> Expression:
+        inputs = list(inputs) if isinstance(inputs, (list, tuple)) else [inputs]
+        if len(inputs) not in (1, 2):
+            raise ValueError(f"Expected logits, or [logits, class_index]. Got {len(inputs)} terms.")
+        logits = inputs[0]
+        n_free = len(logits.free_vars)
+        class_shape = list(logits.tensor.shape)[n_free:]
+        if len(inputs) == 1:
+            if self.index_required:
+                raise ValueError("Softmax needs a class index: call it as P([logits, index]).")
+            if class_shape not in ([], [1]):
+                raise ValueError(
+                    "Without a class index, the logits term must have one logit per individual. "
+                    f"Got logits of shape {class_shape} per individual: call P([logits, index])."
+                )
+            one_logit = ops.reshape(logits.tensor, ops.shape(logits.tensor)[:n_free])
+            return Expression(self.activation(one_logit), logits.free_vars)
+        if len(class_shape) != 1:
+            raise ValueError(
+                "The logits term must have one class axis after its free variables. Got logits "
+                f"of shape {class_shape} per individual."
+            )
+        index = inputs[1]
+        if list(index.tensor.shape)[len(index.free_vars) :] not in ([], [1]):
+            raise ValueError("A class index must be one integer per individual.")
+        idx = ops.reshape(index.tensor, ops.shape(index.tensor)[: len(index.free_vars)])
+        # arrange the index along the free variables of the logits, then its own ones
+        free_vars = logits.free_vars + [v for v in index.free_vars if v not in logits.free_vars]
+        missing = [v for v in free_vars if v not in index.free_vars]
+        for _ in missing:
+            idx = ops.expand_dims(idx, axis=-1)
+        order = index.free_vars + missing
+        idx = ops.transpose(idx, [order.index(v) for v in free_vars])
+        values = self.activation(logits.tensor)
+        idx = ops.broadcast_to(
+            idx, ops.concat([ops.shape(values)[:n_free], ops.shape(idx)[n_free:]], axis=0)
+        )
+        return Expression(ops.select_classes(values, idx, batch_dims=n_free), free_vars)

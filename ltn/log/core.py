@@ -7,12 +7,14 @@ negations only on predicates (`Predicate.nlog`); `fuzzy_ops.Not_Std` negates oth
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 
 from ltn import core, fuzzy_ops, nn, ops
+from ltn.log.fuzzy_ops import log1mexp
 
 
 class LogFormula(core.Expression):
@@ -61,6 +63,22 @@ class Predicate(core.Predicate):
         )
         return predicate
 
+    @classmethod
+    def Sigmoid(cls) -> Predicate:
+        """Like `ltn.Predicate.Sigmoid`, with `log` and `nlog` computed stably from the logits."""
+        predicate = super().Sigmoid()
+        predicate._log_model = core._LogitsActivation(ops.log_sigmoid, index_required=False)
+        predicate._nlog_model = core._LogitsActivation(_nlog_sigmoid, index_required=False)
+        return predicate
+
+    @classmethod
+    def Softmax(cls) -> Predicate:
+        """Like `ltn.Predicate.Softmax`, with `log` and `nlog` computed stably from the logits."""
+        predicate = super().Softmax()
+        predicate._log_model = core._LogitsActivation(ops.log_softmax, index_required=True)
+        predicate._nlog_model = core._LogitsActivation(_nlog_softmax, index_required=True)
+        return predicate
+
     def log(self, inputs: core.Term | list[core.Term], *args: Any, **kwargs: Any) -> LogFormula:
         """log(P(inputs)): the log truth degrees of the predicate."""
         if self._log_model is not None:
@@ -86,15 +104,19 @@ def _nlog_sigmoid(logits: Any) -> Any:
 
 
 def _nlog_softmax(logits: Any) -> Any:
-    """log(1 - softmax(z)_i) = log(sum_{j != i} exp(z_j)) - log(sum_j exp(z_j)), stably."""
-    n_classes = ops.shape(logits)[-1]
-    # other_logits[..., i, j] is z_j for j != i, and -inf for j == i
-    other_logits = logits[..., ops.newaxis, :] + ops.where(
-        ops.eye(n_classes, dtype=ops.bool), -np.inf, 0.0
-    )
-    return ops.reduce_logsumexp(other_logits, axis=-1) - ops.reduce_logsumexp(
-        logits, axis=-1, keepdims=True
-    )
+    """log(1 - softmax(z)_i), stably, on the last axis.
+
+    For a class that is not the largest, softmax(z)_i <= 1/2, so log1mexp(log_softmax(z)_i) is
+    accurate. For the largest, 1 - softmax(z)_i = sum_{j != i} exp(z_j) / sum_j exp(z_j).
+    """
+    log_probs = ops.log_softmax(logits)
+    classes = ops.range(ops.shape(logits)[-1], dtype=ops.int64)
+    is_max = ops.equal(classes, ops.expand_dims(ops.argmax(logits, axis=-1), axis=-1))
+    log_others = ops.reduce_logsumexp(ops.where(is_max, -np.inf, logits), axis=-1, keepdims=True)
+    nlog_max = log_others - ops.reduce_logsumexp(logits, axis=-1, keepdims=True)
+    # log(1/2) where not selected keeps log1mexp, and its gradient, finite
+    nlog_others = log1mexp(ops.where(is_max, -math.log(2.0), log_probs))
+    return ops.where(is_max, nlog_max, nlog_others)
 
 
 _LOG_ACTIVATIONS: dict[str, tuple[Callable, Callable]] = {

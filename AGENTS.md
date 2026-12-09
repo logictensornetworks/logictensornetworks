@@ -53,9 +53,13 @@ tests or benchmarks that call LTN. The parser's syntax and conventions are in
 - **Operators and gradients** (`tutorials/2b-operators_and_gradients.ipynb`): the choice of
   fuzzy operators (and their `p` exponents) changes what is learnable. Use the stable product
   configuration, as in the examples, rather than picking operators ad hoc.
-- **Predicates from logits**: prefer `ltn.Predicate.FromLogits(model, activation_function=...)`
-  over wrapping a sigmoid/softmax model yourself; `ltn.log.Predicate.FromLogits` relies on the
-  logits to compute in log space (see `ltn/log/README.md`).
+- **Predicates from logits**: compute the logits with `logits = ltn.Function(model)` and pass
+  them to the weightless `ltn.Predicate.Softmax()` or `ltn.Predicate.Sigmoid()`, as
+  `P([logits(x), class_index])`, rather than wrapping a sigmoid/softmax model yourself. Compute
+  `scores = logits(x)` once per training step and reuse it, so the model runs once per individual.
+  `ltn.log.Predicate.Softmax()`/`Sigmoid()` rely on the logits to compute in log space (see
+  `ltn/log/README.md`). In a parser grounding, where a predicate symbol takes the individuals
+  themselves, use `ltn.Predicate.FromLogits`.
 
 ## Coding principles
 

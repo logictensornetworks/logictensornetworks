@@ -45,10 +45,13 @@ false its negation is. As in `ltn.fuzzy_ops`, `stable=True` (the default) scales
 `ltn.log.Predicate` is an `ltn.Predicate` with two more methods, `log` and `nlog`. Calling it
 directly still returns truth degrees in [0, 1].
 
-Build predicates with `ltn.log.Predicate.FromLogits`. It takes the same arguments as
-`ltn.Predicate.FromLogits`, and computes `log` and `nlog` stably from the logits (with
-`log_sigmoid`/`log_softmax`, and with the paper's stable reformulations of the log-negations
-for `nlog`).
+For a classifier, compute its logits with an `ltn.Function`, and turn them into truth degrees
+with the weightless predicates `ltn.log.Predicate.Softmax()` (exclusive classes) or
+`ltn.log.Predicate.Sigmoid()` (independent classes, or one logit per individual), called as
+`P([logits(x), class_index])`, or `P(logits(x))` for a single logit. They compute `log` and
+`nlog` stably from the logits (with `log_sigmoid`/`log_softmax`, and with the paper's stable
+reformulations of the log-negations for `nlog`). See `ltn.Predicate.Softmax` for how the class
+index broadcasts. `ltn.log.Predicate.FromLogits` does the same for `ltn.Predicate.FromLogits`.
 For other predicates, `log` and `nlog` clip the truth degrees away from 0 and 1 first, as the
 stable operators of `ltn.fuzzy_ops` do.
 
@@ -66,10 +69,10 @@ from ltn import log
 tf.keras.utils.set_random_seed(0)
 x = ltn.Variable("x", np.random.normal(size=(8, 2)))
 labels = ltn.Variable("l", [0, 1, 2])
-C = log.Predicate.FromLogits(tf.keras.layers.Dense(3), activation_function="softmax")
-Big = log.Predicate.FromLogits(
-    tf.keras.layers.Dense(1), activation_function="sigmoid", with_class_indexing=False
-)
+class_logits = ltn.Function(tf.keras.layers.Dense(3))
+big_logit = ltn.Function(tf.keras.layers.Dense(1))
+C = log.Predicate.Softmax()
+Big = log.Predicate.Sigmoid()
 
 And = log.Wrapper_Connective(log.fuzzy_ops.And_Sum())
 Or = log.Wrapper_Connective(log.fuzzy_ops.Or_LogMeanExp(alpha=2.0))
@@ -77,13 +80,13 @@ Forall = log.Wrapper_Quantifier(log.fuzzy_ops.Aggreg_Mean(), semantics="forall")
 Exists = log.Wrapper_Quantifier(log.fuzzy_ops.Aggreg_LogMeanExp(alpha=2.0), semantics="exists")
 
 # forall x: C(x, l) -> Big(x), in negation normal form: forall x: not C(x, l) or Big(x)
-phi = Forall(x, Or(C.nlog([x, labels]), Big.log(x)))
+phi = Forall(x, Or(C.nlog([class_logits(x), labels]), Big.log(big_logit(x))))
 print(phi)
 print(phi.sat())
 ```
 
 ```
-ltn.LogFormula(tensor=[-0.5271879 -0.5804516 -0.8452102], free_vars=['l'])
+ltn.LogFormula(tensor=[-0.5271878  -0.58045155 -0.8452102 ], free_vars=['l'])
 ltn.Formula(tensor=[0.59026253 0.5596456  0.42946708], free_vars=['l'])
 ```
 
