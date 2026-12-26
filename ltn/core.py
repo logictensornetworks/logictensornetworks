@@ -571,7 +571,8 @@ class _LogitsActivation:
         self.activation = activation
         self.index_required = index_required
 
-    def __call__(self, inputs: Term | list[Term]) -> Expression:
+    def __call__(self, inputs: Term | list[Term], *args: Any, **kwargs: Any) -> Expression:
+        # The logits are already computed, so model arguments such as training have no effect.
         inputs = list(inputs) if isinstance(inputs, (list, tuple)) else [inputs]
         if len(inputs) not in (1, 2):
             raise ValueError(f"Expected logits, or [logits, class_index]. Got {len(inputs)} terms.")

@@ -10,6 +10,8 @@ import unittest
 
 import numpy as np
 
+import ltn
+
 WEIGHTS = [[0.5, -1.0, 2.0, 0.1], [1.5, 0.3, -0.7, -2.0]]
 SAMPLES = [[0.1, 0.2], [0.3, 0.7], [-1.0, 2.0], [0.4, -0.5]]
 LABELS = [3, 0, 2, 2]
@@ -106,6 +108,37 @@ print(json.dumps(results))
 def softmax(z):
     e = np.exp(z - z.max(axis=-1, keepdims=True))
     return e / e.sum(axis=-1, keepdims=True)
+
+
+class TestLogitsCallArguments(unittest.TestCase):
+    def test_weightless_predicates_ignore_model_arguments(self) -> None:
+        scores = ltn.Variable("x", [[2.0, -1.0], [-1.0, 0.0]])
+        inputs = [scores, ltn.Constant(0, trainable=False)]
+        for predicate in (ltn.log.Predicate.Sigmoid(), ltn.log.Predicate.Softmax()):
+            for call in (predicate, predicate.log, predicate.nlog):
+                with self.subTest(call=call):
+                    result = call(inputs, 2.0, training=True, offset=0.5)
+                    self.assertEqual(result.free_vars, ["x"])
+                    np.testing.assert_allclose(result.tensor, call(inputs).tensor)
+
+    @unittest.skipUnless(importlib.util.find_spec("lark"), "lark is not installed")
+    def test_weightless_predicate_in_grounding(self) -> None:
+        from ltn.parser import Grounding, fol
+
+        rule = "forall x: Sample. positive(x)"
+        samples = [ltn.Constant([v], trainable=False) for v in (2.0, -1.0)]
+        grounding = Grounding(fol.parse(rule), domains={"Sample": samples})
+        positive = ltn.Predicate.Sigmoid()
+        grounding.predicates["positive"] = positive
+
+        x = ltn.Variable("x", [[2.0], [-1.0]])
+        expected = grounding.quantifiers["!"](x, positive(x))
+        sat = float(grounding.aggregator([expected]).tensor)
+        truth = float(expected.tensor)
+        self.assertAlmostEqual(float(grounding.sat()), sat, places=6)
+        self.assertAlmostEqual(float(grounding.evaluate(rule).tensor), truth, places=6)
+        self.assertAlmostEqual(grounding.train(1), sat, places=6)
+        np.testing.assert_allclose(grounding.refute(rule, steps=1), (sat, truth), atol=1e-6)
 
 
 class TestLogitsPredicatesOnBothBackends(unittest.TestCase):
