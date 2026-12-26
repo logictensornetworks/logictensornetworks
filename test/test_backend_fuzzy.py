@@ -125,6 +125,26 @@ for equality in (ltn.utils.Pred_equal_smooth_exp, ltn.utils.Pred_equal_smooth_in
         gradient, = native.autograd.grad(result, point.tensor)
     np.testing.assert_allclose(array(result), 1., atol=1e-6)
     np.testing.assert_array_equal(array(gradient), [0., 0.])
+
+# Each pair of matrices has one distance, including pairs with exactly equal entries.
+matrices = np.arange(12, dtype=np.float32).reshape(3, 2, 2) / 8
+targets = np.stack([matrices[0], matrices[1], np.ones((2, 2)), np.zeros((2, 2))])
+right = ltn.Variable("right", targets)
+for equality, similarity in (
+    (ltn.utils.Pred_equal_smooth_exp, lambda d: np.exp(-2 * d)),
+    (ltn.utils.Pred_equal_smooth_inv, lambda d: 1 / (1 + 2 * d)),
+):
+    predicate = equality(alpha=2)
+    def compare(x):
+        formula = predicate([ltn.core.Term(x, ["left"]), right])
+        assert formula.free_vars == ["left", "right"]
+        return formula.tensor
+    def reference(x):
+        return similarity(np.linalg.norm(x[:, None] - targets, axis=(-2, -1)))
+    value, gradient = value_and_gradient(compare, matrices)
+    np.testing.assert_allclose(value, reference(matrices), atol=1e-6)
+    np.testing.assert_allclose(gradient, numerical_gradient(reference, matrices), atol=2e-5)
+
 strict = ltn.utils.Pred_equal_strict()
 a = ltn.Variable("a", [[1., 2.], [3., 4.]])
 b = ltn.Variable("b", [[1., 2.], [5., 6.]])

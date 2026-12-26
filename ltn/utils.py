@@ -16,8 +16,9 @@ def Pred_equal_strict():
 
 
 def _euclidean_distance(u, v):
-    """Euclidean distance along axis 1, with a zero (instead of NaN) gradient when u == v."""
-    squared = ops.reduce_sum(ops.square(u - v), axis=1)
+    """Euclidean distance over all feature axes, with a zero gradient when u == v."""
+    difference = u - v
+    squared = ops.reduce_sum(ops.square(difference), axis=ops.range(1, ops.rank(difference)))
     non_zero = squared > 0.0
     # the sqrt gradient is infinite at 0; feed it a dummy value there so that ops.where does not
     # propagate NaNs
