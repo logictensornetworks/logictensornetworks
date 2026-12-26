@@ -12,6 +12,7 @@ import os
 import warnings
 import numpy as np
 import ltn
+import ltn.log
 
 backend = os.environ["LTN_BACKEND"]
 assert ltn.get_backend() == backend
@@ -102,8 +103,30 @@ for operator, reference in ((f.Aggreg_Min(), np.min), (custom_mean, np.mean)):
     expected = np.stack([reference(values[0, [0, 2], :], axis=0), np.ones(4)])
     check_formula(quantifier(y, wff, mask=row_mask), expected, ["x", "z"])
 
-# Real zero-length quantified axes have the vacuous truth value for every builtin.
+# A missing variable contributes one copy of the formula per individual.
 empty = ltn.Variable("empty", np.empty((0, 1), dtype=np.float32))
+body = Formula(tensor([.2, .5]), ["x"])
+forall = ltn.Wrapper_Quantifier(f.Aggreg_Mean(), "forall")
+check_formula(forall(y, body), [.2, .5], ["x"])
+check_formula(forall(y, body, mask=Formula(tensor([1., 1., 1.]), ["y"])), [.2, .5], ["x"])
+product = ltn.Wrapper_Quantifier(f.Aggreg_Prod(), "forall")
+check_formula(product((x, y), body), (.2 * .5)**3, [])
+check_formula(product((y, z), body, keepdims=True), np.array([.2, .5])[:, None, None]**12, ["x"])
+guard = Formula(tensor([1., 0.]), ["x"])
+check_formula(product(y, body, mask=guard), [.2**3, 1.], ["x"])
+check_formula(body, [.2, .5], ["x"])
+for domain, truth, derivative in ((y, [.2, .5], [1., 1.]), (empty, [1., 1.], [0., 0.])):
+    actual, gradient = value_and_gradient(
+        lambda data: forall(domain, Formula(data, ["x"])).tensor, [.2, .5]
+    )
+    np.testing.assert_allclose(actual, truth)
+    np.testing.assert_allclose(gradient, derivative)
+exists = ltn.log.Wrapper_Quantifier(ltn.log.fuzzy_ops.Aggreg_Max(), "exists")
+closed = ltn.log.LogFormula(tensor(-.3), [])
+assert isinstance(exists(y, closed), ltn.log.LogFormula)
+check_formula(exists(empty, closed, mask=guard), [-np.inf, -np.inf], ["x"])
+
+# Real zero-length quantified axes have the vacuous truth value for every builtin.
 with warnings.catch_warnings():
     warnings.simplefilter("ignore", UserWarning)
     operators = [f.Aggreg_Min(), f.Aggreg_Max(), f.Aggreg_Mean(), f.Aggreg_pMean(),
@@ -163,6 +186,7 @@ expected = np.array([.2*.7, .5*.3, .8*.1], dtype=np.float32)
 paired = predicate(ltn.diag(a, b))
 np.testing.assert_allclose(array(paired.tensor), expected, atol=1e-6)
 check_formula(quantifier((a, b), paired), expected.mean(), [])
+check_formula(product(ltn.diag(a, b), body), [.2**3, .5**3], ["x"])
 assert a.free_vars == ["a"] and b.free_vars == ["b"]
 assert tuple(predicate([a, b]).tensor.shape) == (3, 3)
 ltn.diag_lock(a, b)

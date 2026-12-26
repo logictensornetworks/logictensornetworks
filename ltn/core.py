@@ -467,7 +467,7 @@ class Wrapper_Quantifier:
                 f"The quantified expression should be an instance of {self.formula_class}. "
                 f"Got an instance of {type(wff)} instead."
             )
-        aggreg_vars = set([var.free_vars[0] for var in variables])
+        aggreg_vars = {var.free_vars[0]: var for var in variables}
         if mask is not None:
             if not isinstance(mask, Formula):
                 raise TypeError(
@@ -482,8 +482,22 @@ class Wrapper_Quantifier:
                 + [var for var in mask.free_vars if var in aggreg_vars],
             )
             wff = broadcast_wff_and_mask(wff, mask)
+
+        # A variable absent from both body and guard still ranges over its domain.
+        # Broadcast only truth values, never the variables' feature tensors.
+        missing = [name for name in aggreg_vars if name not in wff.free_vars]
+        if missing:
+            wff = wff._copy()
+            shape = [ops.shape(wff.tensor)]
+            for name in missing:
+                shape.append(ops.shape(aggreg_vars[name].tensor)[:1])
+                wff.tensor = ops.expand_dims(wff.tensor, axis=-1)
+            wff.tensor = ops.broadcast_to(wff.tensor, ops.concat(shape, axis=0))
+            wff.free_vars.extend(missing)
+
+        aggreg_axes = [wff.free_vars.index(var) for var in aggreg_vars]
+        if mask is not None:
             mask.tensor = ops.cast(mask.tensor, ops.bool)
-            aggreg_axes = [wff.free_vars.index(var) for var in aggreg_vars]
             dense_mask = mask.tensor
             for _ in range(len(wff.free_vars) - len(mask.free_vars)):
                 dense_mask = ops.expand_dims(dense_mask, axis=-1)
@@ -499,7 +513,6 @@ class Wrapper_Quantifier:
             )
             t_result = ops.where(non_empty, t_result, self.empty_semantics[self.semantics])
         else:
-            aggreg_axes = [wff.free_vars.index(var) for var in aggreg_vars]
             t_result = self.aggreg_op(wff.tensor, axis=aggreg_axes, **kwargs)
             # On an empty domain, aggregators can return NaN (e.g. the mean of nothing). Replacing
             # it keeps gradients finite: they flow back to an empty tensor, so the NaN never

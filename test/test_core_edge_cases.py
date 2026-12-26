@@ -76,6 +76,17 @@ class TestEmptyQuantifierDomains(unittest.TestCase):
                     self.assertEqual(result.tensor.shape, [])
                     self.assertEqual(float(result.tensor), expected)
 
+    def test_missing_variable_with_dynamic_domain(self) -> None:
+        exists = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), "exists")
+        body = core.Formula(tf.constant([0.1, 0.4, 0.9]), ["x"])
+
+        @tf.function(input_signature=[tf.TensorSpec([None, 2], tf.float32)])
+        def evaluate(values: tf.Tensor) -> tf.Tensor:
+            return exists(ltn.Variable("y", values), body).tensor
+
+        np.testing.assert_array_equal(evaluate(tf.zeros([0, 2])), [0.0, 0.0, 0.0])
+        np.testing.assert_allclose(evaluate(tf.zeros([2, 2])), body.tensor)
+
     def test_partial_and_joint_quantification_with_dynamic_domains(self):
         x = ltn.Variable("x", tf.zeros([0, 1]))
         y = ltn.Variable("y", tf.zeros([3, 1]))
