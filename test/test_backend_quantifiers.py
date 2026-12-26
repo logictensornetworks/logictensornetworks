@@ -154,6 +154,34 @@ for operator, semantics, reference, empty_value in (
     assert np.isfinite(gradient).all()
     np.testing.assert_array_equal(gradient[~selected], 0.)
 
+# A singleton would silently broadcast to all the other rows. Reject unequal lengths
+# before changing any labels, including when a later variable breaks the pairing.
+single = ltn.Variable("single", [[.5]])
+wide = ltn.Variable("wide", [[.1, .2], [.3, .4]])
+for pair in (ltn.diag, ltn.diag_lock):
+    for variables, counts in (
+        ((single, y), "single: 1, y: 3"),
+        ((x, y), "x: 2, y: 3"),
+        ((x, wide, y), "x: 2, wide: 2, y: 3"),
+    ):
+        with np.testing.assert_raises_regex(ValueError, counts):
+            pair(*variables)
+        for var in variables:
+            assert var.free_vars == [var.label] and var.locked_diag_label is None
+
+    if backend == "tensorflow":
+        @native.function(input_signature=[native.TensorSpec([None, 1], native.float32)] * 2)
+        def paired_sum(left, right):
+            a, b = ltn.Variable("a", left), ltn.Variable("b", right)
+            pair(a, b)
+            return a.tensor + b.tensor
+
+        np.testing.assert_allclose(paired_sum(y.tensor, y.tensor), 2 * y.tensor)
+        with np.testing.assert_raises_regex(
+            native.errors.InvalidArgumentError, "same number of individuals"
+        ):
+            paired_sum(single.tensor, y.tensor)
+
 # Diagonal quantification pairs rows and restores the intended variable labels afterwards.
 a = ltn.Variable("a", [[.2], [.5], [.8]])
 b = ltn.Variable("b", [[.7], [.3], [.1]])
