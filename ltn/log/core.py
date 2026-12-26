@@ -142,3 +142,4 @@ class Wrapper_Formula_Aggregator(core.Wrapper_Formula_Aggregator):
     """Aggregator of closed log formulas, e.g. to compute the satisfaction of a knowledge base."""
 
     formula_class = LogFormula
+    empty_value = 0.0  # log(1)

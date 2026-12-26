@@ -146,6 +146,25 @@ np.testing.assert_array_equal(array(gradient), 0.)
 """
 
 
+EMPTY_AGGREGATION = r"""
+import ltn
+
+for op in (fuzzy_ops.Aggreg_pMeanError(), fuzzy_ops.Aggreg_pMean(),
+           fuzzy_ops.Aggreg_Min(), fuzzy_ops.Aggreg_Mean()):
+    result = ltn.Wrapper_Formula_Aggregator(op)([])
+    assert isinstance(result, ltn.core.Formula) and result.free_vars == []
+    assert result.tensor.shape == () and result.tensor.dtype == native.float32
+    np.testing.assert_array_equal(array(result.tensor), 1.)
+
+for op in (ltn.log.fuzzy_ops.Aggreg_Mean(), ltn.log.fuzzy_ops.Aggreg_Sum()):
+    result = ltn.log.Wrapper_Formula_Aggregator(op)([])
+    assert isinstance(result, ltn.log.LogFormula) and result.free_vars == []
+    assert result.tensor.shape == () and result.tensor.dtype == native.float32
+    np.testing.assert_array_equal(array(result.tensor), 0.)
+    np.testing.assert_array_equal(array(result.sat().tensor), 1.)
+"""
+
+
 FOREIGN = r"""
 if backend == "tensorflow":
     import torch as foreign
@@ -254,6 +273,12 @@ class TestBackendOps(unittest.TestCase):
 
     def test_torch_empty_custom_mask_gradients(self) -> None:
         self.run_backend("torch", EMPTY_MASK)
+
+    def test_tensorflow_empty_aggregation(self) -> None:
+        self.run_backend("tensorflow", EMPTY_AGGREGATION)
+
+    def test_torch_empty_aggregation(self) -> None:
+        self.run_backend("torch", EMPTY_AGGREGATION)
 
     def test_tensorflow_foreign_fuzzy_tensors(self) -> None:
         if importlib.util.find_spec("torch") is None:

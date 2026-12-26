@@ -513,12 +513,17 @@ class Wrapper_Quantifier:
 
 
 class Wrapper_Formula_Aggregator:
+    """Aggregate a knowledge base, treating an empty conjunction as true."""
+
     formula_class = Formula
+    empty_value = 1.0
 
     def __init__(self, aggreg_op: Callable) -> None:
         self.aggreg_op = aggreg_op
 
     def __call__(self, wffs: list[Formula], **kwargs: Any) -> Formula:
+        if not wffs:
+            return self.formula_class(ops.constant(self.empty_value, dtype=ops.float32), [])
         for wff in wffs:
             if not isinstance(wff, self.formula_class):
                 raise TypeError(
