@@ -39,7 +39,7 @@ keywords = {Neurosymbolic AI, Deep learning and reasoning, Many-valued logics}
 
 ## Installation
 
-LTN requires Python 3.10+ and a backend: TensorFlow 2.15+ or PyTorch 2.4.1+. Install the backend explicitly: a plain `pip install ltn` installs no tensor framework, so it cannot evaluate formulas. Add `parser` to read [TPTP formulas](ltn/parser/README.md):
+LTN requires Python 3.10+ and a backend: TensorFlow 2.15+ or PyTorch 2.4.1+. Install the backend explicitly: a plain `pip install ltn` installs no tensor framework, so it cannot evaluate formulas. Add `parser` to read logic written as text, as simple first-order rules or [TPTP](https://tptp.org) problems (see [ltn/parser](ltn/parser/README.md)):
 
 ```bash
 pip install "ltn[tensorflow,parser]"
@@ -82,7 +82,7 @@ Building from source requires setuptools 77 or newer. pip fetches it automatical
 - `ltn/fuzzy_ops.py` -- fuzzy logic operators shared by both backends,
 - `ltn/ops/`, `ltn/nn/` and `ltn/training/` -- tensor, model and training adapters for each backend,
 - `ltn/utils.py` -- a collection of useful functions,
-- `ltn/parser/` -- reads logic written as text, such as TPTP problems, into LTN objects,
+- `ltn/parser/` -- reads logic written as text, as simple first-order rules or TPTP problems, into LTN objects,
 - `tutorials/` -- tutorials to start with LTN,
 - `examples/` -- various problems approached using LTN,
 - `test/` -- tests, run with `uv run pytest test`.
@@ -96,8 +96,9 @@ Building from source requires setuptools 77 or newer. pip fetches it automatical
 2. [Grounding in LTN part 2](https://nbviewer.jupyter.org/github/logictensornetworks/logictensornetworks/blob/master/tutorials/2-grounding_connectives.ipynb): connectives and quantifiers (+ [complement](https://nbviewer.jupyter.org/github/logictensornetworks/logictensornetworks/blob/master/tutorials/2b-operators_and_gradients.ipynb): choosing appropriate operators for learning),
 3. [Learning in LTN](https://nbviewer.jupyter.org/github/logictensornetworks/logictensornetworks/blob/master/tutorials/3-knowledgebase_and_learning.ipynb): using satisfiability of LTN formulas as a training objective,
 4. [Reasoning in LTN](https://nbviewer.jupyter.org/github/logictensornetworks/logictensornetworks/blob/master/tutorials/4-reasoning.ipynb): measuring if a formula is the logical consequence of a knowledgebase.
-5. [Writing LTN formulas with TPTP](tutorials/5-parser_and_tptp.ipynb): a companion using textual formulas with custom groundings, training and refutation.
-6. [Typed formulas and separate domains](tutorials/6-typed_formulas.ipynb): typed formulas (TFF) with custom domains, gradients and learning.
+5. [Writing rules as text](tutorials/5-simple_fol.ipynb): rules in a simple first-order syntax, with domains, custom groundings, training and queries.
+6. [Writing LTN formulas with TPTP](tutorials/6-parser_and_tptp.ipynb): reading the format of theorem-proving benchmarks, with custom groundings, training and refutation.
+7. [Typed formulas and separate domains](tutorials/7-typed_formulas.ipynb): typed formulas (TFF) with custom domains, gradients and learning.
 
 The tutorials are implemented using Jupyter notebooks and TensorFlow. The [backend guide](docs/backends.md) shows the equivalent PyTorch workflow.
 

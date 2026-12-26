@@ -1,0 +1,161 @@
+"""Predicate.Sigmoid/Softmax on a logits term behave the same on both backends."""
+
+import importlib.util
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import unittest
+
+import numpy as np
+
+WEIGHTS = [[0.5, -1.0, 2.0, 0.1], [1.5, 0.3, -0.7, -2.0]]
+SAMPLES = [[0.1, 0.2], [0.3, 0.7], [-1.0, 2.0], [0.4, -0.5]]
+LABELS = [3, 0, 2, 2]
+
+PROGRAM = r"""
+import contextlib
+import json
+import sys
+
+import numpy as np
+
+import ltn
+from ltn import log
+
+weights, samples, labels = json.loads(sys.argv[1])
+if ltn.get_backend() == "tensorflow":
+    import tensorflow as tf
+
+    class Linear(tf.keras.Model):
+        def __init__(self):
+            super().__init__()
+            self.w = tf.Variable(weights)
+            self.rows = 0
+
+        def call(self, x):
+            self.rows += int(x.shape[0])
+            return tf.matmul(x, self.w)
+
+    model = Linear()
+    tape = tf.GradientTape()
+    array = lambda t: t.numpy().tolist()
+    gradient = lambda loss: tape.gradient(loss, model.w)
+    index_error = tf.errors.InvalidArgumentError
+else:
+    import torch
+
+    class Linear(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.w = torch.nn.Parameter(torch.tensor(weights))
+            self.rows = 0
+
+        def forward(self, x):
+            self.rows += int(x.shape[0])
+            return x @ self.w
+
+    model = Linear()
+    tape = None
+    array = lambda t: t.detach().numpy().tolist()
+    gradient = lambda loss: torch.autograd.grad(loss, model.w)[0]
+    index_error = IndexError
+
+logits = ltn.Function(model)
+Softmax, Sigmoid = log.Predicate.Softmax(), log.Predicate.Sigmoid()
+x = ltn.Variable("x", samples)
+l = ltn.Variable("l", [0, 1, 2, 3])
+y = ltn.Variable("y", labels)
+ltn.diag(x, y)
+results = {}
+with tape or contextlib.nullcontext():
+    scores = logits(x)
+    results["rows"] = model.rows
+    results["cartesian"] = array(Softmax([scores, l]).tensor)
+    results["constant"] = array(Softmax([scores, ltn.Constant(2, trainable=False)]).tensor)
+    paired = Softmax([scores, y])
+    results["paired_vars"] = paired.free_vars
+    results["paired"] = array(paired.tensor)
+    results["sigmoid"] = array(Sigmoid([scores, l]).tensor)
+    results["log"] = array(Softmax.log([scores, l]).tensor)
+    results["nlog"] = array(Softmax.nlog([scores, l]).tensor)
+    results["nlog_sigmoid"] = array(Sigmoid.nlog([scores, l]).tensor)
+    log_label = ltn.ops.reduce_sum(Softmax.log([scores, y]).tensor)
+    nlog_all = ltn.ops.reduce_sum(Softmax.nlog([scores, l]).tensor)
+    loss = -(log_label + nlog_all)
+results["gradient"] = array(gradient(loss))
+results["rows_after"] = model.rows
+
+one_logit = ltn.Function.Lambda(lambda t: t[:, :1])(scores)
+results["single"] = array(Sigmoid(one_logit).tensor)
+extreme = ltn.Variable("e", [[0.0, 0.0, 1000.0]])
+results["extreme_nlog"] = array(Softmax.nlog([extreme, ltn.Variable("k", [0, 1, 2])]).tensor)
+empty = logits(ltn.Variable("z", np.zeros((0, 2))))
+results["empty"] = list(Softmax([empty, l]).tensor.shape)
+for name, bad in [("fraction", [0.5]), ("negative", [-1]), ("too_large", [4])]:
+    try:
+        Softmax([scores, ltn.Variable("b", bad)])
+    except index_error:
+        results[name] = "raised"
+results["no_parameters"] = Softmax.trainable_variables == []
+print(json.dumps(results))
+"""
+
+
+def softmax(z):
+    e = np.exp(z - z.max(axis=-1, keepdims=True))
+    return e / e.sum(axis=-1, keepdims=True)
+
+
+class TestLogitsPredicatesOnBothBackends(unittest.TestCase):
+    def run_backend(self, backend: str) -> dict:
+        result = subprocess.run(
+            [sys.executable, "-c", PROGRAM, json.dumps([WEIGHTS, SAMPLES, LABELS])],
+            cwd=pathlib.Path(__file__).parents[1],
+            env={**os.environ, "LTN_BACKEND": backend, "TF_CPP_MIN_LOG_LEVEL": "3"},
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return json.loads(result.stdout.strip().splitlines()[-1])
+
+    def check(self, results: dict) -> None:
+        z = np.array(SAMPLES) @ np.array(WEIGHTS)
+        probs = softmax(z)
+        rows = np.arange(len(SAMPLES))
+        self.assertEqual(results["rows"], len(SAMPLES))  # once per individual, not per class
+        self.assertEqual(results["rows_after"], len(SAMPLES))
+        np.testing.assert_allclose(results["cartesian"], probs, atol=1e-6)
+        np.testing.assert_allclose(results["constant"], probs[:, 2], atol=1e-6)
+        self.assertEqual(len(results["paired_vars"]), 1)
+        np.testing.assert_allclose(results["paired"], probs[rows, LABELS], atol=1e-6)
+        np.testing.assert_allclose(results["sigmoid"], 1 / (1 + np.exp(-z)), atol=1e-6)
+        np.testing.assert_allclose(results["log"], np.log(probs), atol=1e-5)
+        np.testing.assert_allclose(results["nlog"], np.log1p(-probs), atol=1e-5)
+        np.testing.assert_allclose(results["nlog_sigmoid"], -np.logaddexp(0, z), atol=1e-5)
+        np.testing.assert_allclose(results["single"], 1 / (1 + np.exp(-z[:, 0])), atol=1e-6)
+        np.testing.assert_allclose(
+            results["extreme_nlog"], [[0.0, 0.0, np.log(2.0) - 1000.0]], atol=1e-3
+        )
+        # d/dW of -(sum log p_label + sum log(1 - p)), with p = softmax(x W)
+        one_hot = np.eye(4)[LABELS]
+        weight_on_p = 1 / (1 - probs)  # d(-log(1 - p_i))/dp_i
+        d_nlog = probs * (weight_on_p - (probs * weight_on_p).sum(axis=1, keepdims=True))
+        d_z = (probs - one_hot) + d_nlog
+        np.testing.assert_allclose(
+            results["gradient"], np.array(SAMPLES).T @ d_z, rtol=1e-4, atol=1e-5
+        )
+        for name in ["fraction", "negative", "too_large"]:
+            self.assertEqual(results.get(name), "raised", name)
+        self.assertTrue(results["no_parameters"])
+        self.assertEqual(results["empty"], [0, 4])
+
+    @unittest.skipUnless(importlib.util.find_spec("tensorflow"), "TensorFlow is not installed")
+    def test_tensorflow(self) -> None:
+        self.check(self.run_backend("tensorflow"))
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
+    def test_torch(self) -> None:
+        self.check(self.run_backend("torch"))

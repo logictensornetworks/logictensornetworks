@@ -90,7 +90,8 @@ The Real Logic API is shared: constants, variables, Cartesian broadcasting,
 constructors on both backends. `Predicate` and `Function` accept models from the
 selected framework: Keras models on TensorFlow or `torch.nn.Module` on PyTorch.
 Their `MLP` and `Lambda` factories, and `Predicate.FromLogits`, create the appropriate
-native implementation. Custom callables must use operations from that same framework.
+native implementation. The weightless `Predicate.Sigmoid` and `Predicate.Softmax` take a term
+of logits from either framework. Custom callables must use operations from that same framework.
 `trainable_variables` contains native variables or parameters for its optimizer.
 
 Existing TensorFlow programs continue to use `tf.GradientTape` and Keras
