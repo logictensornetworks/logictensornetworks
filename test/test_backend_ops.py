@@ -162,6 +162,14 @@ for op in (ltn.log.fuzzy_ops.Aggreg_Mean(), ltn.log.fuzzy_ops.Aggreg_Sum()):
     assert result.tensor.shape == () and result.tensor.dtype == native.float32
     np.testing.assert_array_equal(array(result.tensor), 0.)
     np.testing.assert_array_equal(array(result.sat().tensor), 1.)
+
+# Only a collection with no formulas is vacuously true.
+aggregate = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
+for invalid in (None, False, 0):
+    with np.testing.assert_raises(TypeError):
+        aggregate(invalid)
+formulas = np.array([ltn.Proposition(v, trainable=False) for v in (.2, .6)], dtype=object)
+np.testing.assert_allclose(array(aggregate(formulas).tensor), .4)
 """
 
 

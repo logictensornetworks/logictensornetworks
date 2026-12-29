@@ -522,7 +522,7 @@ class Wrapper_Formula_Aggregator:
         self.aggreg_op = aggreg_op
 
     def __call__(self, wffs: list[Formula], **kwargs: Any) -> Formula:
-        if not wffs:
+        if len(wffs) == 0:
             return self.formula_class(ops.constant(self.empty_value, dtype=ops.float32), [])
         for wff in wffs:
             if not isinstance(wff, self.formula_class):
