@@ -8,6 +8,7 @@ import sys
 import unittest
 
 PROGRAM = r"""
+import importlib.util
 import os
 import warnings
 import numpy as np
@@ -152,6 +153,44 @@ for equality, similarity in (
     expected = similarity(np.array([0., 2.]))
     np.testing.assert_allclose(array(predicate([matrix, vectors]).tensor), expected[None, :])
     np.testing.assert_allclose(array(predicate([vectors, matrix]).tensor), expected[:, None])
+
+    # A missing feature must not turn unequal individuals into a perfect match.
+    invalid = ltn.Constant([[np.nan, 1.], [2., 3.]], trainable=False)
+    assert np.isnan(array(predicate([invalid, matrix]).tensor)).all()
+    # Empty feature vectors still have a known number of pairs and zero distance.
+    left = ltn.Variable("left", np.empty((2, 0)))
+    empty = ltn.Variable("empty", np.empty((3, 0)))
+    np.testing.assert_array_equal(array(predicate([left, empty]).tensor), np.ones((2, 3)))
+
+if backend == "tensorflow":
+    equal = ltn.utils.Pred_equal_smooth_exp()
+    @native.function(input_signature=[native.TensorSpec([None, None, None], native.float32)] * 2)
+    def compare_dynamic(xs, ys):
+        return equal([ltn.Variable("x", xs), ltn.Variable("y", ys)]).tensor
+
+    for width in (2, 3, 0):
+        actual = compare_dynamic(native.zeros((2, 2, width)), native.ones((3, 2, width)))
+        np.testing.assert_allclose(actual, np.full((2, 3), np.exp(-np.sqrt(2 * width))), atol=1e-6)
+
+    @native.function
+    def compare_variable(xs):
+        return equal([ltn.Variable("x", xs), matrix]).tensor
+
+    xs = native.Variable(native.ones((2, 2, 2)))
+    with native.GradientTape() as tape:
+        actual = compare_variable(xs)
+    np.testing.assert_allclose(actual, np.full((2, 1), np.exp(-2)), atol=1e-6)
+    np.testing.assert_allclose(tape.gradient(actual, xs), np.full((2, 2, 2), -np.exp(-2)/2))
+
+if importlib.util.find_spec("lark"):
+    from ltn.parser import Grounding, tptp
+    # The parser uses squared distances, so opposite matrices have truth exp(-4).
+    rule = "! [X,Y] : (X = Y)"
+    grounding = Grounding(tptp.parse(f"fof(t,axiom,{rule})."))
+    grounding.quantifiers["!"] = ltn.Wrapper_Quantifier(f.Aggreg_Mean(), "forall")
+    data = [ltn.Constant(m, False) for m in (np.zeros((2, 2)), np.ones((2, 2)))]
+    result = grounding.evaluate(rule, individuals=data)
+    np.testing.assert_allclose(array(result.tensor), (1 + np.exp(-4)) / 2)
 
 strict = ltn.utils.Pred_equal_strict()
 a = ltn.Variable("a", [[1., 2.], [3., 4.]])

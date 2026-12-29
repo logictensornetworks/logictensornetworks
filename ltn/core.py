@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import Callable
 from typing import Any
@@ -69,9 +70,9 @@ class Variable(Term):
             if label.startswith(reserved):
                 raise ValueError(f"Labels starting with {reserved} are reserved.")
         try:
-            tensor = ops.constant(values, dtype=ops.float32)
-        except TypeError:
-            tensor = ops.convert_to_tensor(ops.cast(values, ops.float32), dtype=ops.float32)
+            tensor = ops.convert_to_tensor(values, dtype=ops.float32)
+        except (TypeError, ValueError):
+            tensor = ops.cast(values, ops.float32)
         if len(tensor.shape) == 0:
             raise ValueError(
                 "LTN Variables must be list of values. The given values are not iterable."
@@ -158,8 +159,13 @@ def _flatten_free_dims(exprs: list[Expression], in_place: bool = False) -> list[
     if not in_place:
         exprs = [expr._copy() for expr in exprs]
     for expr in exprs:
-        non_var_shape = expr.tensor.shape[len(expr.free_vars) :]
-        expr.tensor = ops.reshape(expr.tensor, shape=ops.concat([[-1], non_var_shape], axis=0))
+        # A zero-width feature axis makes an inferred batch size (-1) ambiguous.
+        # Read dimensions at runtime so feature widths can vary under tf.function.
+        shape = ops.shape(expr.tensor)
+        n_free = len(expr.free_vars)
+        batch = math.prod(shape[i] for i in range(n_free))
+        features = [shape[i] for i in range(n_free, ops.ndim(expr.tensor))]
+        expr.tensor = ops.reshape(expr.tensor, [batch, *features])
         expr.free_vars = ["_flat_" + "_".join(expr.free_vars)]
     return exprs
 

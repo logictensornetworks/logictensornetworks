@@ -1,3 +1,5 @@
+from typing import Any
+
 import ltn
 from ltn import ops
 
@@ -15,8 +17,8 @@ def Pred_equal_strict():
     )
 
 
-def _euclidean_distance(u, v):
-    """Euclidean distance over all feature axes, with a zero gradient when u == v."""
+def _squared_euclidean_distance(u: Any, v: Any) -> Any:
+    """Return one squared distance per pair, reducing over all feature axes."""
     # Align feature ranks after the batch axis so broadcasting never mixes individuals.
     rank_difference = ops.ndim(u) - ops.ndim(v)
     for _ in range(rank_difference):
@@ -24,8 +26,13 @@ def _euclidean_distance(u, v):
     for _ in range(-rank_difference):
         u = ops.expand_dims(u, axis=1)
     difference = u - v
-    squared = ops.reduce_sum(ops.square(difference), axis=ops.range(1, ops.rank(difference)))
-    non_zero = squared > 0.0
+    return ops.reduce_sum(ops.square(difference), axis=ops.range(1, ops.rank(difference)))
+
+
+def _euclidean_distance(u: Any, v: Any) -> Any:
+    """Return the distance with a zero gradient at equality, preserving NaN inputs."""
+    squared = _squared_euclidean_distance(u, v)
+    non_zero = squared != 0.0
     # the sqrt gradient is infinite at 0; feed it a dummy value there so that ops.where does not
     # propagate NaNs
     return ops.where(non_zero, ops.sqrt(ops.where(non_zero, squared, 1.0)), 0.0)

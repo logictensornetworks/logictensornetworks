@@ -29,13 +29,14 @@ from ltn.parser.tree import (
     Var,
     free_vars,
 )
+from ltn.utils import _squared_euclidean_distance
 
 
 def smooth_equality(alpha: float = 1.0) -> ltn.Predicate:
     """exp(-alpha * squared distance). Unlike exp(-alpha * distance), its gradient is
     defined when both arguments are equal."""
     return ltn.Predicate.Lambda(
-        lambda args: ops.exp(-alpha * ops.reduce_sum(ops.square(args[0] - args[1]), axis=1))
+        lambda args: ops.exp(-alpha * _squared_euclidean_distance(args[0], args[1]))
     )
 
 
