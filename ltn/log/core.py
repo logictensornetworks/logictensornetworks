@@ -112,10 +112,12 @@ def _nlog_softmax(logits: Any) -> Any:
     log_probs = ops.log_softmax(logits)
     classes = ops.range(ops.shape(logits)[-1], dtype=ops.int64)
     is_max = ops.equal(classes, ops.expand_dims(ops.argmax(logits, axis=-1), axis=-1))
-    log_others = ops.reduce_logsumexp(ops.where(is_max, -np.inf, logits), axis=-1, keepdims=True)
+    # tensors go first in where: in a tf.function, a leading scalar would be cast to float32
+    is_other = ops.logical_not(is_max)
+    log_others = ops.reduce_logsumexp(ops.where(is_other, logits, -np.inf), axis=-1, keepdims=True)
     nlog_max = log_others - ops.reduce_logsumexp(logits, axis=-1, keepdims=True)
     # log(1/2) where not selected keeps log1mexp, and its gradient, finite
-    nlog_others = log1mexp(ops.where(is_max, -math.log(2.0), log_probs))
+    nlog_others = log1mexp(ops.where(is_other, log_probs, -math.log(2.0)))
     return ops.where(is_max, nlog_max, nlog_others)
 
 

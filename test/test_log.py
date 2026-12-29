@@ -107,6 +107,21 @@ class TestStableLogNegations(unittest.TestCase):
         self.assertTrue(array_allclose(nlog[1], [0.0, 0.0, np.log(2.0) - 1000.0], atol=1e-3))
         self.assertTrue(np.all(np.isfinite(grads)))
 
+    def test_softmax_keeps_dtype_in_graph_mode(self):
+        C = log.Predicate.Softmax()
+        label = ltn.Constant(0, trainable=False)
+
+        @tf.function(autograph=False)
+        def nlog(logits):
+            return C.nlog([ltn.core.Term(logits, ["x"]), label]).tensor
+
+        for dtype in (tf.float16, tf.float32, tf.float64):
+            with self.subTest(dtype=dtype.name):
+                result = nlog(tf.constant([[2.0, -1.0], [-1.0, 2.0]], dtype=dtype))
+                self.assertEqual(result.dtype, dtype)
+                # with two classes, log(1 - P(0)) = -log(1 + exp(z_0 - z_1))
+                self.assertTrue(array_allclose(result, -np.logaddexp(0, [3.0, -3.0]), atol=2e-3))
+
 
 class TestLogNegation(unittest.TestCase):
     """`Not_Std` negates formulas that are not in negation normal form."""
