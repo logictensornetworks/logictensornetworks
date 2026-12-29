@@ -373,13 +373,11 @@ class TestFunction(unittest.TestCase):
                 )[0],
             )
         )
-        # Produces correct outputs with variable
-        self.assertTrue(
-            array_allclose(
-                f([self.x, self.y]).take("x", 0).take("y", 0).tensor,
-                f.model([tf.gather(self.x.tensor, [0]), tf.gather(self.y.tensor, [0])])[0],
-            )
-        )
+        # A batch and a single row can use different float32 accumulation orders.
+        row = f([self.x, self.y]).take("x", 0).take("y", 0).tensor
+        expected = f.model([self.x.tensor[:1], self.y.tensor[:1]])[0]
+        self.assertEqual(row.shape, expected.shape)
+        np.testing.assert_allclose(row, expected, rtol=1e-5, atol=1e-6)
         self.assertEqual(sorted(f([self.x, self.y]).free_vars), ["x", "y"])
         self.assertEqual(f([self.x, self.y])._get_dim_of_free_var("x"), self.n_x)
         self.assertEqual(f([self.x, self.y])._get_dim_of_free_var("y"), self.n_y)
