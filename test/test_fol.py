@@ -52,6 +52,11 @@ class TestSyntax(unittest.TestCase):
                 with self.assertRaisesRegex(SyntaxError, f"In line 2: .*column {column}:"):
                     fol.parse("s\n" + text)
 
+    def test_chained_equivalence_is_reported_before_errors_in_the_tail(self) -> None:
+        for text in ("p <-> q <-> (", "p <-> q <-> r and (t <-> a <-> b)"):
+            with self.subTest(text=text), self.assertRaisesRegex(SyntaxError, "at column 9:"):
+                fol.parse_formula(text)
+
     def test_equivalence_scope_with_parentheses(self) -> None:
         def forall(body):
             return Quant("!", ("x",), body, ("A",))
