@@ -38,7 +38,7 @@ quantified: _quantifier binding ("," binding)* "." formula
 binding: NAME ("," NAME)* ":" NAME
 
 ?iff: implies | implies "<->" implies extra_iff? -> iff
-!extra_iff: "<->" /[^\n]+/?
+!extra_iff: "<->" /.+/s?
 ?implies: disjunction | disjunction "->" implies -> implies
 ?disjunction: conjunction | conjunction (_OR conjunction)+ -> disjunction
 ?conjunction: unary | unary (_AND unary)+ -> conjunction

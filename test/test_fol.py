@@ -57,6 +57,8 @@ class TestSyntax(unittest.TestCase):
             "p <-> q <-> (",
             "p <-> q <-> )",
             "p <-> q <-> @",
+            "p <-> q <-> r\n",
+            "p <-> q <->\r\n@",
             "p <-> q <-> r and (t <-> a <-> b)",
         ):
             with self.subTest(text=text), self.assertRaisesRegex(SyntaxError, "at column 9:"):
