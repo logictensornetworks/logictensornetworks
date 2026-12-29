@@ -51,6 +51,13 @@ Parentheses group as usual. Text after `#` and blank lines are ignored. Every li
 
 Keywords match whole words, so `android` and `orphan` are predicate names. Each variable may appear only once in a quantifier's bindings: `forall x: A, x: B. p(x)` raises a `SyntaxError`. A nested quantifier may reuse a variable name; its binding applies only inside that quantifier's body.
 
+A variable with a named domain contributes one copy of the body per individual,
+even if the variable is absent from the body. For example, with a product quantifier,
+`forall x: Sample. p` evaluates to 0.36 if `Sample` has two individuals and `p` has
+truth 0.6. For an unused variable over an empty named domain, `forall` returns 1 and
+`exists` returns 0. Untyped TPTP formulas keep their usual convention of skipping
+unused binders over the implicit domain.
+
 There are no declarations. Domain names come from the quantifiers: pass their individuals with `Grounding(problem, domains={...})`, as lists of `ltn.Constant`s. As in native LTN, a domain only selects the individuals a variable ranges over, and a predicate can be applied to variables of any domain. So labelled subsets of the data can be domains of their own: `forall x: Positive. a(x)` and `forall x: Negative. not a(x)`. Predicates get a default MLP, like in TPTP; replace them in `grounding.predicates`. Queries given as text to `evaluate()` use the same syntax and must use the problem's domains.
 
 Every argument must be a quantified variable. A misspelled variable, as in `forall x: Person. smokes(xx)`, raises `SyntaxError: In line 1: Variable xx is not bound by a quantifier.` Constants, functions and equality are not supported; to state facts about particular individuals, put them in a domain of their own, e.g. `forall x: Smoker. smokes(x)` alongside `forall x: Person. smokes(x) -> cancer(x)`. Syntax errors name the line and column.

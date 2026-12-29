@@ -142,6 +142,86 @@ closed = ltn.log.LogFormula(tensor(-.3), [])
 assert isinstance(exists(y, closed), ltn.log.LogFormula)
 check_formula(exists(empty, closed, mask=guard), [-np.inf, -np.inf], ["x"])
 
+# A retained dimension can precede a live singleton domain or sit between two variables.
+for axis, var in enumerate((x, y, z)):
+    kept = forall(var, wff, keepdims=True)
+    others = [v for v in (x, y, z) if v is not var]
+    expected = values.mean(axis=axis, keepdims=True)
+    np.testing.assert_allclose(array(kept.tensor), expected, atol=2e-6)
+    reduced = forall(others, kept)
+    check_formula(reduced, [values.mean()], [])
+    assert tuple(reduced.tensor.shape) == (1,)
+    aggregate = ltn.Wrapper_Formula_Aggregator(f.Aggreg_Mean())
+    check_formula(aggregate([reduced, ltn.Proposition(.6,False)]), (values.mean()+.6)/2, [])
+    check_formula(forall([*others, var], kept), [values.mean()], [])
+    taken = kept.take(others[0].label, 1)
+    actual = forall(others[1], taken)
+    check_formula(actual, [values.mean(axis=axis)[1].mean()], [])
+    logged = ltn.log.LogFormula(tensor(np.log(values)), ["x","y","z"])
+    logmean = ltn.log.Wrapper_Quantifier(ltn.log.fuzzy_ops.Aggreg_Mean(), "forall")
+    expressed = logmean(var, logged, keepdims=True).sat()
+    check_formula(forall(others, expressed), [np.exp(np.log(values).mean(axis=axis)).mean()], [])
+
+# A 1x2 mask must select the same u rows as [0,1], irrespective of the size of v.
+u = ltn.Variable("u", [0.,1.])
+s = ltn.Variable("s", [1.,1.,1.])
+score = ltn.Predicate.Lambda(lambda t: t[:,0])
+minimum = ltn.Wrapper_Connective(f.And_Min())
+for guard in (minimum(score(s),score(u)), minimum(score(u),score(s))):
+    for keep in (False, True):
+        selected_rows = forall(s, guard, keepdims=keep)
+        for v in (x, y):
+            answer = forall([u, v], score(u), mask=selected_rows)
+            check_formula(answer, 1., [])
+            assert tuple(answer.tensor.shape) == ()
+        check_formula(forall(u, minimum(selected_rows, score(u))), [.5] if keep else .5, [])
+
+# Reusing a Cartesian result as a diagonal expression would silently keep its old axes.
+logits = ltn.Variable("logits", [[8.,0.],[0.,8.]])
+classify = ltn.Predicate.Softmax()
+cartesian = classify([logits,u])
+for prior in (cartesian, score(u)):
+    with np.testing.assert_raises_regex(ValueError, "before computing"):
+        forall(ltn.diag(logits,u), prior)
+    assert logits.free_vars == ["logits"] and u.free_vars == ["u"]
+with np.testing.assert_raises_regex(ValueError, "before computing"):
+    forall(ltn.diag(logits,u), ltn.Proposition(.6, False), mask=cartesian)
+check_formula(forall(ltn.diag(logits,u),classify([logits,u])), 1/(1+np.exp(-8)), [])
+
+# Cached logits can also retain an earlier pairing after the variables are relabeled.
+first_pair = ltn.diag(logits,u)
+cached_scores = ltn.Function.Lambda(lambda t:t)(logits)
+cached_rule = classify([cached_scores,u])
+forall(first_pair,cached_rule)
+with np.testing.assert_raises_regex(ValueError, "cached terms"):
+    forall(ltn.diag(logits,x),classify([cached_scores,x]))
+with np.testing.assert_raises_regex(ValueError, "cached terms"):
+    forall(logits,cached_rule)
+
+# The separator in a label must not make independent pairs share an axis.
+for pair in (ltn.diag, ltn.diag_lock):
+    for reverse in (False,True):
+        left = [ltn.Variable(name,[0.,1.]) for name in ("a_b","c")]
+        right = [ltn.Variable(name,[0.,1.,2.]) for name in ("a","b_c")]
+        pair(*left)
+        pair(*right)
+        groups = right+left if reverse else left+right
+        check_formula(product(groups,ltn.Proposition(.5,False)), .5**6, [])
+with np.testing.assert_raises_regex(ValueError, "share the label"):
+    product([*ltn.diag(logits,u),x,ltn.Variable("x",[.2])], ltn.Proposition(.5,False))
+assert logits.free_vars == ["logits"] and u.free_vars == ["u"]
+
+if backend == "torch" and native.backends.mps.is_available():
+    gpu = ltn.Variable("gpu", native.ones((2,1),device="mps"))
+    truth = ltn.Proposition(1., False)
+    result = forall(gpu,truth,keepdims=True)
+    assert result.tensor.device == gpu.tensor.device and truth.tensor.device.type == "cpu"
+    check_formula(result,[1.],[])
+    for active,expected in ((1.,.6),(0.,1.)):
+        result = forall(gpu,ltn.Proposition(.6,False),mask=ltn.Proposition(active,False))
+        assert result.tensor.device == gpu.tensor.device
+        check_formula(result,expected,[])
+
 # Real zero-length quantified axes have the vacuous truth value for every builtin.
 with warnings.catch_warnings():
     warnings.simplefilter("ignore", UserWarning)

@@ -11,6 +11,26 @@ FloatTensorLike = Any
 
 
 class Expression:
+    # Positions kept by a reduction. Singleton domains are still real free variables.
+    _kept_axes: tuple[int, ...] = ()
+
+    def _without_kept_axes(self) -> Expression:
+        """Put the free variables on consecutive axes before composing formulas."""
+        if not self._kept_axes:
+            return self
+        result = self._copy()
+        result.tensor = ops.squeeze(self.tensor, axis=self._kept_axes)
+        result._kept_axes = ()
+        return result
+
+    def _append_kept_axes(self, count: int) -> None:
+        """Preserve inherited singleton dimensions after the new formula's axes."""
+        if count:
+            start = ops.ndim(self.tensor)
+            for _ in range(count):
+                self.tensor = ops.expand_dims(self.tensor, axis=-1)
+            self._kept_axes += tuple(range(start, start + count))
+
     def __init__(self, tensor: Any, free_vars: list[VarLabel]) -> None:
         ops.check_tensor_backend(tensor)
         self.tensor: Any = tensor
@@ -26,7 +46,11 @@ class Expression:
     def _get_axis_of_free_var(self, free_var: VarLabel) -> int:
         if free_var not in self.free_vars:
             raise ValueError(f"{free_var} is not a free variable occurring in the expression.")
-        return self.free_vars.index(free_var)
+        axis = self.free_vars.index(free_var)
+        for kept in self._kept_axes:
+            if kept <= axis:
+                axis += 1
+        return axis
 
     def _get_dim_of_free_var(self, free_var: VarLabel) -> Any:
         return ops.shape(self.tensor)[self._get_axis_of_free_var(free_var)]
@@ -42,7 +66,9 @@ class Expression:
         else:
             raise ValueError("Give a single indice or a list of indices.")
         result = self._copy()
-        result.tensor = ops.gather(self.tensor, indices, axis=self._get_axis_of_free_var(free_var))
+        axis = self._get_axis_of_free_var(free_var)
+        result.tensor = ops.gather(self.tensor, indices, axis=axis)
+        result._kept_axes = tuple(i - 1 if rank == 0 and i > axis else i for i in self._kept_axes)
         result.free_vars = remaining_free_vars
         return result
 
@@ -348,13 +374,18 @@ class Function(_Model):
         return cls(model)
 
 
+def _diag_member(label: str) -> str:
+    # Escape the separator and the escape character: (a_b, c) differs from (a, b_c).
+    return label.replace("%", "%25").replace("_", "%5F")
+
+
 def diag(*variables: Variable) -> list[Variable]:
     for var in variables:
         if var.free_vars[0].startswith("diag_"):
             raise ValueError(
                 "Trying to diag a variable that is already temporarily " + f"diagged: {var.label}."
             )
-    diag_label = "diag_" + "_".join([var.label for var in variables])
+    diag_label = "diag_" + "_".join(_diag_member(var.label) for var in variables)
     for var in variables:
         var.free_vars = [diag_label]
     return variables
@@ -374,7 +405,7 @@ def diag_lock(*variables: Variable) -> list[Variable]:
                 "Trying to diaglock a variable that is temporarily diagged: "
                 + f"{var.label}.\nCall `diag_lock` on variables when they are undiagged."
             )
-    diag_label = "diaglock_" + "_".join([var.label for var in variables])
+    diag_label = "diaglock_" + "_".join(_diag_member(var.label) for var in variables)
     for var in variables:
         var.locked_diag_label = diag_label
         var.free_vars = [var.locked_diag_label]
@@ -427,8 +458,13 @@ class Wrapper_Connective:
         self.connective_op = connective_op
 
     def __call__(self, *wffs: Formula, **kwargs: Any) -> Formula:
-        for x in wffs:
-            if not isinstance(x, self.formula_class):
+        wffs = list(wffs)
+        kept = 0
+        for i, x in enumerate(wffs):
+            if isinstance(x, self.formula_class):
+                kept = max(kept, len(x._kept_axes))
+                wffs[i] = x._without_kept_axes()
+            else:
                 raise TypeError(
                     f"The operands of this connective should be instances of {self.formula_class}. "
                     f"Got an instance of {type(x)} instead."
@@ -444,6 +480,7 @@ class Wrapper_Connective:
                 f"and free variables [{free_vars}]."
             ) from err
         result = self.formula_class(t_result, wffs[0].free_vars)
+        result._append_kept_axes(kept)
         return result
 
 
@@ -477,7 +514,31 @@ class Wrapper_Quantifier:
                 f"The quantified expression should be an instance of {self.formula_class}. "
                 f"Got an instance of {type(wff)} instead."
             )
-        aggreg_vars = {var.free_vars[0]: var for var in variables}
+        axes = set(wff.free_vars)
+        if isinstance(mask, Formula):
+            mask = mask._without_kept_axes()
+            axes.update(mask.free_vars)
+        diagonal_axes = [axis for axis in axes if axis.startswith(("diag_", "diaglock_"))]
+        aggreg_vars = {}
+        for var in variables:
+            name = var.free_vars[0]
+            # A cached Cartesian or differently paired formula is not an unused domain.
+            if (name != var.label and var.label in axes) or any(
+                axis != name and _diag_member(var.label) in axis.split("_")[1:]
+                for axis in diagonal_axes
+            ):
+                undiag(*variables)
+                raise ValueError(
+                    f"Set the diagonal pairing of {var.label} before computing the formula "
+                    "and its mask. Recompute any cached terms after changing the pairing."
+                )
+            if name in aggreg_vars and name == var.label and aggreg_vars[name] is not var:
+                undiag(*variables)
+                raise ValueError(f"Different quantified variables share the label {name!r}.")
+            aggreg_vars[name] = var
+
+        kept = len(wff._kept_axes)
+        wff = wff._without_kept_axes()
         if mask is not None:
             if not isinstance(mask, Formula):
                 raise TypeError(
@@ -499,7 +560,10 @@ class Wrapper_Quantifier:
         missing = [name for name in aggreg_vars if name not in wff.free_vars]
         if missing:
             wff = wff._copy()
-            # Keep variable axes before any singleton dimensions retained by keepdims.
+            # Place fixed truth scalars on the domain device before expanding them.
+            if ops.ndim(wff.tensor) == 0:
+                domains = [aggreg_vars[name].tensor for name in missing]
+                wff.tensor = ops.align_scalar_devices([wff.tensor, *domains])[0]
             shape = ops.shape(wff.tensor)
             dimensions = [shape[i] for i in range(ops.ndim(wff.tensor))]
             for name in missing:
@@ -512,7 +576,8 @@ class Wrapper_Quantifier:
         aggreg_axes = [wff.free_vars.index(var) for var in aggreg_vars]
         if mask is not None:
             mask.tensor = ops.cast(mask.tensor, ops.bool)
-            dense_mask = mask.tensor
+            # Broadcasting an unused domain may have just moved a fixed scalar to its GPU.
+            dense_mask = ops.align_scalar_devices([wff.tensor, mask.tensor])[1]
             for _ in range(ops.ndim(wff.tensor) - ops.ndim(mask.tensor)):
                 dense_mask = ops.expand_dims(dense_mask, axis=-1)
             dense_mask = ops.logical_and(ops.ones_like(wff.tensor, dtype=ops.bool), dense_mask)
@@ -535,6 +600,9 @@ class Wrapper_Quantifier:
             t_result = ops.where(empty_domain, self.empty_semantics[self.semantics], t_result)
         free_vars_remaining = [var for var in wff.free_vars if var not in aggreg_vars]
         result = self.formula_class(t_result, free_vars_remaining)
+        if kwargs.get("keepdims", False):
+            result._kept_axes = tuple(sorted(aggreg_axes))
+        result._append_kept_axes(kept)
         undiag(*variables)
         return result
 
@@ -552,11 +620,16 @@ class Wrapper_Formula_Aggregator:
                     f"The aggregated formulas should be instances of {self.formula_class}. "
                     f"Got an instance of {type(wff)} instead."
                 )
+        # A retained reduction axis is not another formula. Remove it before stacking.
+        wffs = [wff._without_kept_axes() for wff in wffs]
+        for wff in wffs:
             if wff.free_vars:  # list not empty
                 raise ValueError("Some formulas still contain free variables.")
         tensors = ops.align_scalar_devices(as_tensors(wffs))
         t_result = self.aggreg_op(ops.stack(tensors), **kwargs)
         result = self.formula_class(t_result, free_vars=[])
+        if kwargs.get("keepdims", False) and ops.ndim(t_result) == 1:
+            result._kept_axes = (0,)
         return result
 
 
