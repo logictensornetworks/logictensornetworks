@@ -348,6 +348,23 @@ class Function(_Model):
         return cls(model)
 
 
+def diag(*variables: Variable) -> list[Variable]:
+    """Temporarily pair equal-length variables row by row.
+
+    With dynamic lengths in tf.function, create all paired variables inside the function.
+    """
+    _check_diag_lengths(variables)
+    for var in variables:
+        if var.free_vars[0].startswith("diag_"):
+            raise ValueError(
+                "Trying to diag a variable that is already temporarily " + f"diagged: {var.label}."
+            )
+    diag_label = "diag_" + "_".join([var.label for var in variables])
+    for var in variables:
+        var.free_vars = [diag_label]
+    return variables
+
+
 def _check_diag_lengths(variables: tuple[Variable, ...]) -> None:
     message = "Diagonal variables must have the same number of individuals."
     lengths = {var.tensor.shape[0] for var in variables}
@@ -355,23 +372,7 @@ def _check_diag_lengths(variables: tuple[Variable, ...]) -> None:
         counts = ", ".join(f"{var.label}: {var.tensor.shape[0]}" for var in variables)
         raise ValueError(f"{message} Got {counts}.")
     if None in lengths and len(variables) > 1:
-        # A tf.function input signature can leave the number of rows unknown until execution.
-        sizes = ops.stack([ops.shape(var.tensor)[0] for var in variables])
-        ops.assert_equal(sizes, sizes[0], message=message)
-
-
-def diag(*variables: Variable) -> list[Variable]:
-    """Temporarily pair variables with equal numbers of individuals, row by row."""
-    for var in variables:
-        if var.free_vars[0].startswith("diag_"):
-            raise ValueError(
-                "Trying to diag a variable that is already temporarily " + f"diagged: {var.label}."
-            )
-    _check_diag_lengths(variables)
-    diag_label = "diag_" + "_".join([var.label for var in variables])
-    for var in variables:
-        var.free_vars = [diag_label]
-    return variables
+        ops.check_dynamic_diag_lengths([var.tensor for var in variables], message)
 
 
 def undiag(*variables: Variable) -> list[Variable]:
@@ -381,14 +382,14 @@ def undiag(*variables: Variable) -> list[Variable]:
 
 
 def diag_lock(*variables: Variable) -> list[Variable]:
-    """Pair equal-length variables in place and keep them paired after quantification."""
+    """Like diag, but keep the variables paired after quantification."""
+    _check_diag_lengths(variables)
     for var in variables:
         if var.free_vars[0].startswith("diag"):
             raise ValueError(
                 "Trying to diaglock a variable that is temporarily diagged: "
                 + f"{var.label}.\nCall `diag_lock` on variables when they are undiagged."
             )
-    _check_diag_lengths(variables)
     diag_label = "diaglock_" + "_".join([var.label for var in variables])
     for var in variables:
         var.locked_diag_label = diag_label

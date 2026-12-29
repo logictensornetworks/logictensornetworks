@@ -170,17 +170,40 @@ for pair in (ltn.diag, ltn.diag_lock):
             assert var.free_vars == [var.label] and var.locked_diag_label is None
 
     if backend == "tensorflow":
-        @native.function(input_signature=[native.TensorSpec([None, 1], native.float32)] * 2)
-        def paired_sum(left, right):
+        def paired_sum(left: native.Tensor, right: native.Tensor) -> native.Tensor:
             a, b = ltn.Variable("a", left), ltn.Variable("b", right)
             pair(a, b)
             return a.tensor + b.tensor
 
-        np.testing.assert_allclose(paired_sum(y.tensor, y.tensor), 2 * y.tensor)
-        with np.testing.assert_raises_regex(
-            native.errors.InvalidArgumentError, "same number of individuals"
-        ):
-            paired_sum(single.tensor, y.tensor)
+        dynamic = native.TensorSpec([None, 1], native.float32)
+        for jit in (False, True):
+            run = native.function(paired_sum, input_signature=[dynamic, dynamic], jit_compile=jit)
+            np.testing.assert_allclose(run(y.tensor, y.tensor), 2 * y.tensor)
+            assert tuple(run(empty.tensor, empty.tensor).shape) == (0, 1)
+            message = "equal_diagonal_lengths" if jit else "same number of individuals"
+            with np.testing.assert_raises_regex(native.errors.InvalidArgumentError, message):
+                run(single.tensor, y.tensor)
+            np.testing.assert_allclose(run(x.tensor, x.tensor), 2 * x.tensor)
+
+        # A captured Variable would be left paired by tracing, even if execution fails.
+        @native.function(input_signature=[dynamic])
+        def pair_captured(values: native.Tensor) -> native.Tensor:
+            local = ltn.Variable("local", values)
+            pair(single, local)
+            return single.tensor + local.tensor
+
+        with np.testing.assert_raises_regex(ValueError, "inside tf.function"):
+            pair_captured(y.tensor)
+        assert single.free_vars == ["single"] and single.locked_diag_label is None
+
+        # A graph-local Variable made from the captured tensor can still be paired.
+        @native.function(input_signature=[dynamic], jit_compile=True)
+        def rewrap(values: native.Tensor) -> native.Tensor:
+            return paired_sum(single.tensor, values)
+
+        np.testing.assert_allclose(rewrap(single.tensor), 2 * single.tensor)
+        with np.testing.assert_raises(native.errors.InvalidArgumentError):
+            rewrap(y.tensor)
 
 # Diagonal quantification pairs rows and restores the intended variable labels afterwards.
 a = ltn.Variable("a", [[.2], [.5], [.8]])

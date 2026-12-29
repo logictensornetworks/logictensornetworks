@@ -33,7 +33,6 @@ reduce_mean = tf.reduce_mean
 reduce_prod = tf.reduce_prod
 where = tf.where
 equal = tf.equal
-assert_equal = tf.debugging.assert_equal
 less_equal = tf.less_equal
 minimum = tf.minimum
 maximum = tf.maximum
@@ -68,6 +67,21 @@ argmax = tf.argmax
 elu = tf.nn.elu
 stop_gradient = tf.stop_gradient
 is_tensor = tf.is_tensor
+
+
+def check_dynamic_diag_lengths(tensors: Sequence[tf.Tensor], message: str) -> None:
+    """Check equal row counts when a tf.function signature leaves them unknown."""
+    # Tracing would mutate captured labels before the runtime check could fail.
+    if tf.inside_function() and not all(tf.is_symbolic_tensor(t) for t in tensors):
+        raise ValueError("Create all diagonal variables inside tf.function for dynamic lengths.")
+
+    sizes = [tf.shape(t)[0] for t in tensors]
+    check = tf.debugging.assert_equal(tf.stack(sizes), sizes[0], message=message)
+    with tf.control_dependencies([check]):
+        # XLA ignores Assert, but stacking requires equal rows even with zero columns.
+        # The second assertion keeps this allocation-free shape check in the graph.
+        rows = tf.stack([tf.zeros([s, 0], tf.int32) for s in sizes], name="equal_diagonal_lengths")
+        tf.debugging.assert_equal(rows, 0)
 
 
 def check_tensor_backend(value: Any) -> None:
