@@ -37,8 +37,8 @@ quantified: _quantifier binding ("," binding)* "." formula
 !_quantifier: "forall" | "exists"
 binding: NAME ("," NAME)* ":" NAME
 
-?iff: implies | implies "<->" implies (extra_iff implies)? -> iff
-!extra_iff: "<->"
+?iff: implies | implies "<->" implies extra_iff? -> iff
+!extra_iff: "<->" /[^\n]+/?
 ?implies: disjunction | disjunction "->" implies -> implies
 ?disjunction: conjunction | conjunction (_OR conjunction)+ -> disjunction
 ?conjunction: unary | unary (_AND unary)+ -> conjunction
@@ -67,8 +67,8 @@ class _ToTree(lark.Transformer):
         return BinOp("<=>", *children)
 
     def extra_iff(self, children):
-        # Reject the second operator here, before the parser can end a quantifier
-        # early and attach the extra equivalence outside its body.
+        # Consume the invalid tail in the current scope so a quantifier cannot
+        # end early. Report the second operator even if more errors follow.
         raise lark.exceptions.UnexpectedToken(children[0], {"$END"})
 
     def implies(self, children):

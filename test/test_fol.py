@@ -53,7 +53,12 @@ class TestSyntax(unittest.TestCase):
                     fol.parse("s\n" + text)
 
     def test_chained_equivalence_is_reported_before_errors_in_the_tail(self) -> None:
-        for text in ("p <-> q <-> (", "p <-> q <-> r and (t <-> a <-> b)"):
+        for text in (
+            "p <-> q <-> (",
+            "p <-> q <-> )",
+            "p <-> q <-> @",
+            "p <-> q <-> r and (t <-> a <-> b)",
+        ):
             with self.subTest(text=text), self.assertRaisesRegex(SyntaxError, "at column 9:"):
                 fol.parse_formula(text)
 
