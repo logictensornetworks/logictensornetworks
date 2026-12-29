@@ -259,6 +259,7 @@ class Aggreg_Prod:
 
 class Aggreg_LogProd:
     supports_mask = True
+    empty_value = 0.0  # log(1), even though this reducer takes ordinary truth values.
 
     def __init__(self, stable=True):
         warn(

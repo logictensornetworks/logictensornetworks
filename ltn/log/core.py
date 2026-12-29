@@ -25,7 +25,9 @@ class LogFormula(core.Expression):
 
     def sat(self) -> core.Formula:
         """The truth degrees, in [0, 1]."""
-        return core.Formula(ops.exp(self.tensor), self.free_vars.copy())
+        result = core.Formula(ops.exp(self.tensor), self.free_vars.copy())
+        result._kept_axes = self._kept_axes
+        return result
 
 
 class Predicate(core.Predicate):

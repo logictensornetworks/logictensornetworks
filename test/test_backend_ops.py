@@ -147,6 +147,7 @@ np.testing.assert_array_equal(array(gradient), 0.)
 
 
 EMPTY_AGGREGATION = r"""
+import warnings
 import ltn
 
 for op in (fuzzy_ops.Aggreg_pMeanError(), fuzzy_ops.Aggreg_pMean(),
@@ -163,6 +164,44 @@ for op in (ltn.log.fuzzy_ops.Aggreg_Mean(), ltn.log.fuzzy_ops.Aggreg_Sum()):
     np.testing.assert_array_equal(array(result.tensor), 0.)
     np.testing.assert_array_equal(array(result.sat().tensor), 1.)
 
+# The legacy log-product reducer accepts ordinary truths but returns log truth.
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", UserWarning)
+    log_product = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_LogProd())
+np.testing.assert_array_equal(array(log_product([]).tensor), 0.)
+np.testing.assert_array_equal(array(log_product([], keepdims=True).tensor), [0.])
+
+# Kept reductions must stack together when only some groups are empty.
+for wrapper, value, expected in (
+    (ltn, ltn.Proposition(.6, trainable=False), .8),
+    (ltn.log, ltn.log.LogFormula(tensor(-.6), []), -.3),
+):
+    mean = wrapper.Wrapper_Formula_Aggregator(wrapper.fuzzy_ops.Aggreg_Mean())
+    empty = mean([], keepdims=True)
+    assert tuple(empty.tensor.shape) == (1,)
+    mixed = mean([empty, mean([value], keepdims=True)])
+    np.testing.assert_allclose(array(mixed.tensor), expected)
+    np.testing.assert_allclose(array(mean([empty,value]).tensor), expected)
+
+# A retained singleton must not broadcast against the free variable's axis.
+mean = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
+x = ltn.Variable("x", [.2, .7])
+formula = ltn.Predicate.Lambda(lambda t: t[:, 0])(x)
+minimum = ltn.Wrapper_Connective(fuzzy_ops.And_Min())
+forall = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), "forall")
+for group in ([], [ltn.Proposition(1.,False)]):
+    kept = mean(group, keepdims=True)
+    paired = minimum(kept,formula)
+    assert paired.free_vars == ["x"] and tuple(paired.tensor.shape) == (2,1)
+    np.testing.assert_allclose(array(forall(x,paired).tensor), [.45])
+
+# An empty knowledge base bypasses even a custom reducer.
+def custom(values, *, scale):
+    assert values.shape[0] > 0
+    return scale * ops.reduce_sum(values)
+custom_agg = ltn.Wrapper_Formula_Aggregator(custom)
+np.testing.assert_array_equal(array(custom_agg([], scale=.5).tensor), 1.)
+
 # Only a collection with no formulas is vacuously true.
 aggregate = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
 for invalid in (None, False, 0):
@@ -170,6 +209,30 @@ for invalid in (None, False, 0):
         aggregate(invalid)
 formulas = np.array([ltn.Proposition(v, trainable=False) for v in (.2, .6)], dtype=object)
 np.testing.assert_allclose(array(aggregate(formulas).tensor), .4)
+np.testing.assert_allclose(array(custom_agg(iter(formulas), scale=.5).tensor), .4)
+
+if backend == "torch":
+    # A fixed empty truth can be combined with explicitly placed, trainable formulas.
+    devices = ["meta"]
+    if native.backends.mps.is_available():
+        devices.append("mps")
+    if native.cuda.is_available():
+        devices.append("cuda")
+    for device in devices:
+        value = native.tensor(.6, device=device, requires_grad=True)
+        for keep in (False, True):
+            empty = aggregate([], keepdims=keep)
+            full = aggregate([ltn.core.Formula(value, [])], keepdims=keep)
+            result = aggregate([full, empty]).tensor
+            gradient, = native.autograd.grad(result, [value])
+            assert result.device == gradient.device == value.device
+            assert empty.tensor.device.type == "cpu"
+            if device != "meta":
+                np.testing.assert_allclose(array(result), .8)
+                np.testing.assert_allclose(array(gradient), .5)
+        # A caller-supplied singleton is still an explicitly placed vector.
+        with np.testing.assert_raises(RuntimeError):
+            aggregate([full, ltn.core.Formula(tensor([1.]), [])])
 """
 
 

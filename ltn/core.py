@@ -11,6 +11,26 @@ FloatTensorLike = Any
 
 
 class Expression:
+    # Positions kept by a reduction. Singleton domains are still real free variables.
+    _kept_axes: tuple[int, ...] = ()
+
+    def _without_kept_axes(self) -> Expression:
+        """Put the free variables on consecutive axes before composing formulas."""
+        if not self._kept_axes:
+            return self
+        result = self._copy()
+        result.tensor = ops.squeeze(self.tensor, axis=self._kept_axes)
+        result._kept_axes = ()
+        return result
+
+    def _append_kept_axes(self, count: int) -> None:
+        """Preserve inherited singleton dimensions after the new formula's axes."""
+        if count:
+            start = ops.ndim(self.tensor)
+            for _ in range(count):
+                self.tensor = ops.expand_dims(self.tensor, axis=-1)
+            self._kept_axes += tuple(range(start, start + count))
+
     def __init__(self, tensor: Any, free_vars: list[VarLabel]) -> None:
         ops.check_tensor_backend(tensor)
         self.tensor: Any = tensor
@@ -26,7 +46,11 @@ class Expression:
     def _get_axis_of_free_var(self, free_var: VarLabel) -> int:
         if free_var not in self.free_vars:
             raise ValueError(f"{free_var} is not a free variable occurring in the expression.")
-        return self.free_vars.index(free_var)
+        axis = self.free_vars.index(free_var)
+        for kept in self._kept_axes:
+            if kept <= axis:
+                axis += 1
+        return axis
 
     def _get_dim_of_free_var(self, free_var: VarLabel) -> Any:
         return ops.shape(self.tensor)[self._get_axis_of_free_var(free_var)]
@@ -42,7 +66,9 @@ class Expression:
         else:
             raise ValueError("Give a single indice or a list of indices.")
         result = self._copy()
-        result.tensor = ops.gather(self.tensor, indices, axis=self._get_axis_of_free_var(free_var))
+        axis = self._get_axis_of_free_var(free_var)
+        result.tensor = ops.gather(self.tensor, indices, axis=axis)
+        result._kept_axes = tuple(i - 1 if rank == 0 and i > axis else i for i in self._kept_axes)
         result.free_vars = remaining_free_vars
         return result
 
@@ -427,8 +453,13 @@ class Wrapper_Connective:
         self.connective_op = connective_op
 
     def __call__(self, *wffs: Formula, **kwargs: Any) -> Formula:
-        for x in wffs:
-            if not isinstance(x, self.formula_class):
+        wffs = list(wffs)
+        kept = 0
+        for i, x in enumerate(wffs):
+            if isinstance(x, self.formula_class):
+                kept = max(kept, len(x._kept_axes))
+                wffs[i] = x._without_kept_axes()
+            else:
                 raise TypeError(
                     f"The operands of this connective should be instances of {self.formula_class}. "
                     f"Got an instance of {type(x)} instead."
@@ -444,6 +475,7 @@ class Wrapper_Connective:
                 f"and free variables [{free_vars}]."
             ) from err
         result = self.formula_class(t_result, wffs[0].free_vars)
+        result._append_kept_axes(kept)
         return result
 
 
@@ -524,7 +556,12 @@ class Wrapper_Quantifier:
 
 
 class Wrapper_Formula_Aggregator:
-    """Aggregate a knowledge base, treating an empty conjunction as true."""
+    """Aggregate closed formulas, treating an empty conjunction as true.
+
+    An empty collection bypasses the reducer, including custom reducers. The result
+    is 1 (0 in log space), unless the reducer specifies its own `empty_value`.
+    Only `keepdims` applies to an empty collection.
+    """
 
     formula_class = Formula
     empty_value = 1.0
@@ -533,19 +570,32 @@ class Wrapper_Formula_Aggregator:
         self.aggreg_op = aggreg_op
 
     def __call__(self, wffs: list[Formula], **kwargs: Any) -> Formula:
+        if not isinstance(wffs, Sequence):
+            wffs = list(wffs)
         if len(wffs) == 0:
-            return self.formula_class(ops.constant(self.empty_value, dtype=ops.float32), [])
+            value = getattr(self.aggreg_op, "empty_value", self.empty_value)
+            tensor = ops.constant(value, dtype=ops.float32)
+            if kwargs.get("keepdims", False):
+                result = self.formula_class(ops.expand_dims(tensor, axis=0), [])
+                result._kept_axes = (0,)
+                return result
+            return self.formula_class(tensor, [])
         for wff in wffs:
             if not isinstance(wff, self.formula_class):
                 raise TypeError(
                     f"The aggregated formulas should be instances of {self.formula_class}. "
                     f"Got an instance of {type(wff)} instead."
                 )
+        # A retained reduction axis is not another formula. Remove it before stacking.
+        wffs = [wff._without_kept_axes() for wff in wffs]
+        for wff in wffs:
             if wff.free_vars:  # list not empty
                 raise ValueError("Some formulas still contain free variables.")
         tensors = ops.align_scalar_devices(as_tensors(wffs))
         t_result = self.aggreg_op(ops.stack(tensors), **kwargs)
         result = self.formula_class(t_result, free_vars=[])
+        if kwargs.get("keepdims", False) and ops.ndim(t_result) == 1:
+            result._kept_axes = (0,)
         return result
 
 
