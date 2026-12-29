@@ -7,14 +7,12 @@ negations only on predicates (`Predicate.nlog`); `fuzzy_ops.Not_Std` negates oth
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 
 from ltn import core, fuzzy_ops, nn, ops
-from ltn.log.fuzzy_ops import log1mexp
 
 
 class LogFormula(core.Expression):
@@ -106,17 +104,19 @@ def _nlog_sigmoid(logits: Any) -> Any:
 def _nlog_softmax(logits: Any) -> Any:
     """log(1 - softmax(z)_i), stably, on the last axis.
 
-    For a class that is not the largest, softmax(z)_i <= 1/2, so log1mexp(log_softmax(z)_i) is
-    accurate. For the largest, 1 - softmax(z)_i = sum_{j != i} exp(z_j) / sum_j exp(z_j).
+    At most one class has log probability above -0.5 (probability above 0.6).
+    Compute its complement as the sum of all other probabilities, even when its
+    own probability rounds to one. For the other classes log1p is accurate.
     """
     log_probs = ops.log_softmax(logits)
-    classes = ops.range(ops.shape(logits)[-1], dtype=ops.int64)
-    is_max = ops.equal(classes, ops.expand_dims(ops.argmax(logits, axis=-1), axis=-1))
-    log_others = ops.reduce_logsumexp(ops.where(is_max, -np.inf, logits), axis=-1, keepdims=True)
-    nlog_max = log_others - ops.reduce_logsumexp(logits, axis=-1, keepdims=True)
-    # log(1/2) where not selected keeps log1mexp, and its gradient, finite
-    nlog_others = log1mexp(ops.where(is_max, -math.log(2.0), log_probs))
-    return ops.where(is_max, nlog_max, nlog_others)
+    small = ops.logical_not(log_probs > -0.5)
+    others = ops.where(small, log_probs, -np.inf)
+    # Center before logsumexp so its backward pass preserves ties far below the winner.
+    # With one class there are no other probabilities. Return -inf with zero gradient.
+    shift = ops.stop_gradient(ops.reduce_max(others, axis=-1, keepdims=True))
+    centered = ops.where(ops.is_finite(shift), others - shift, 0.0)
+    log_others = shift + ops.reduce_logsumexp(centered, axis=-1, keepdims=True)
+    return ops.where(small, ops.log1p(-ops.exp(others)), log_others)
 
 
 _LOG_ACTIVATIONS: dict[str, tuple[Callable, Callable]] = {

@@ -573,6 +573,8 @@ class _LogitsActivation:
 
     def __call__(self, inputs: Term | list[Term], *args: Any, **kwargs: Any) -> Expression:
         # The logits are already computed, so model arguments such as training have no effect.
+        if any(isinstance(arg, Term) for arg in (*args, *kwargs.values())):
+            raise TypeError("Pass all terms together as P([logits, class_index]).")
         inputs = list(inputs) if isinstance(inputs, (list, tuple)) else [inputs]
         if len(inputs) not in (1, 2):
             raise ValueError(f"Expected logits, or [logits, class_index]. Got {len(inputs)} terms.")

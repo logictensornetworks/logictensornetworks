@@ -384,17 +384,19 @@ def select_classes(values: Any, indices: Any, batch_dims: int) -> torch.Tensor:
     `values` has `batch_dims` axes, then a class axis; `indices` starts with the same axes.
     """
     values = convert_to_tensor(values)
-    indices = convert_to_tensor(indices).to(device=values.device, dtype=torch.float64)
+    indices = convert_to_tensor(indices)
     n_classes = values.shape[batch_dims]
-    if torch.any(indices != torch.round(indices)) or torch.any(
-        (indices < 0) | (indices >= n_classes)
-    ):
+    # Check before moving to the logits' device. MPS cannot represent float64.
+    if indices.is_floating_point() and torch.any(indices != torch.round(indices)):
+        raise IndexError(f"Class indices must be integers in [0, {n_classes}).")
+    indices = indices.long().to(device=values.device)
+    if torch.any((indices < 0) | (indices >= n_classes)):
         raise IndexError(f"Class indices must be integers in [0, {n_classes}).")
     batch_shape = values.shape[:batch_dims]
     rows = torch.arange(math.prod(batch_shape), device=values.device)
     rows = rows.reshape((*batch_shape, *[1] * (indices.ndim - batch_dims)))
     # take reads values as flattened, so its gradient has the shape of values
-    return torch.take(values, rows * n_classes + indices.long())
+    return torch.take(values, rows * n_classes + indices)
 
 
 def stop_gradient(value: Any) -> torch.Tensor:

@@ -101,6 +101,49 @@ for name, bad in [("fraction", [0.5]), ("negative", [-1]), ("too_large", [4])]:
     except index_error:
         results[name] = "raised"
 results["no_parameters"] = Softmax.trainable_variables == []
+
+# A common offset must not erase the contribution of the other classes.
+index = ltn.Constant(0, trainable=False)
+if ltn.get_backend() == "tensorflow":
+    @tf.function
+    def nlog_gradient(values):
+        with tf.GradientTape() as tape:
+            tape.watch(values)
+            term = ltn.core.Term(values, ["x"])
+            result = Softmax.nlog([term, index], training=False).tensor
+        return result, tape.gradient(result, values)
+
+    for dtype, tol in [(tf.float16, 1e-3), (tf.float32, 1e-6), (tf.float64, 1e-12)]:
+        value, grad = nlog_gradient(tf.constant([[2., -1.]], dtype))
+        assert value.dtype == grad.dtype == dtype
+        np.testing.assert_allclose(value, [-np.logaddexp(0., 3.)], rtol=tol)
+        p = 1 / (1 + np.exp(-3.))
+        np.testing.assert_allclose(grad, [[-p, p]], rtol=tol)
+    value, grad = nlog_gradient(tf.constant([[0., 0.], [1e8, 1e8]]))
+    np.testing.assert_allclose(value, [-np.log(2.)] * 2, atol=1e-6)
+    np.testing.assert_allclose(grad, [[-.5, .5]] * 2, atol=1e-6)
+else:
+    devices = ["cpu"]
+    if torch.backends.mps.is_available():
+        devices.append("mps")
+    if torch.cuda.is_available():
+        devices.append("cuda")
+    for device in devices:
+        values = torch.tensor([[0., 0.], [1e8, 1e8]], device=device, requires_grad=True)
+        term = ltn.core.Term(values, ["x"])
+        for call, expected in [(Softmax, .5), (Softmax.log, -np.log(2.)),
+                               (Softmax.nlog, -np.log(2.))]:
+            value = call([term, index], training=False).tensor
+            assert value.device == values.device
+            np.testing.assert_allclose(value.detach().cpu(), [expected] * 2, atol=1e-6)
+        grad, = torch.autograd.grad(value.sum(), values)
+        np.testing.assert_allclose(grad.cpu(), [[-.5, .5]] * 2, atol=1e-6)
+
+    for logits, target in [([1e8, 0., 0.], [-1., .5, .5]), ([2.], [0.])]:
+        scores = ltn.Constant(logits, trainable=True)
+        result = Softmax.nlog([scores, index]).tensor
+        grad, = torch.autograd.grad(result, scores.tensor)
+        np.testing.assert_allclose(grad.detach(), target, atol=1e-6)
 print(json.dumps(results))
 """
 
@@ -111,6 +154,18 @@ def softmax(z):
 
 
 class TestLogitsCallArguments(unittest.TestCase):
+    def test_weightless_predicates_reject_misplaced_terms(self) -> None:
+        scores = ltn.Variable("x", [[2.0], [-1.0]])
+        index = ltn.Variable("i", [0, 0, 0])
+        for predicate in (ltn.log.Predicate.Sigmoid(), ltn.log.Predicate.Softmax()):
+            for call in (predicate, predicate.log, predicate.nlog):
+                with self.subTest(call=call):
+                    with self.assertRaisesRegex(TypeError, "class_index"):
+                        call(scores, index)
+                    with self.assertRaisesRegex(TypeError, "class_index"):
+                        call(scores, class_index=index)
+                    self.assertEqual(call([scores, index], training=True).free_vars, ["x", "i"])
+
     def test_weightless_predicates_ignore_model_arguments(self) -> None:
         scores = ltn.Variable("x", [[2.0, -1.0], [-1.0, 0.0]])
         inputs = [scores, ltn.Constant(0, trainable=False)]
