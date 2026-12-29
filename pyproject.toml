@@ -34,6 +34,8 @@ classifiers=[
 tensorflow = [
     # tensorflow ships Apple Silicon wheels since 2.13; tensorflow-macos is discontinued
     "tensorflow>=2.15",
+    # TensorFlow 2.22.1 fails on import when exporting NumPy 2.6's built-in issubdtype.
+    "numpy<2.6",
 ]
 torch = [
     "torch>=2.4.1",
