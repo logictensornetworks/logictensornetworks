@@ -17,6 +17,12 @@ def Pred_equal_strict():
 
 def _euclidean_distance(u, v):
     """Euclidean distance over all feature axes, with a zero gradient when u == v."""
+    # Align feature ranks after the batch axis so broadcasting never mixes individuals.
+    rank_difference = ops.ndim(u) - ops.ndim(v)
+    for _ in range(rank_difference):
+        v = ops.expand_dims(v, axis=1)
+    for _ in range(-rank_difference):
+        u = ops.expand_dims(u, axis=1)
     difference = u - v
     squared = ops.reduce_sum(ops.square(difference), axis=ops.range(1, ops.rank(difference)))
     non_zero = squared > 0.0

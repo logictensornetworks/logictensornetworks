@@ -145,6 +145,14 @@ for equality, similarity in (
     np.testing.assert_allclose(value, reference(matrices), atol=1e-6)
     np.testing.assert_allclose(gradient, numerical_gradient(reference, matrices), atol=2e-5)
 
+    # The batch length happens to equal the number of matrix rows. Direct subtraction
+    # would use a different individual's vector for each row.
+    matrix = ltn.Variable("matrix", np.zeros((1, 2, 2)))
+    vectors = ltn.Variable("vectors", [[0., 0.], [1., 1.]])
+    expected = similarity(np.array([0., 2.]))
+    np.testing.assert_allclose(array(predicate([matrix, vectors]).tensor), expected[None, :])
+    np.testing.assert_allclose(array(predicate([vectors, matrix]).tensor), expected[:, None])
+
 strict = ltn.utils.Pred_equal_strict()
 a = ltn.Variable("a", [[1., 2.], [3., 4.]])
 b = ltn.Variable("b", [[1., 2.], [5., 6.]])
