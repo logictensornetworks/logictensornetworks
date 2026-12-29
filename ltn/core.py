@@ -488,18 +488,21 @@ class Wrapper_Quantifier:
         missing = [name for name in aggreg_vars if name not in wff.free_vars]
         if missing:
             wff = wff._copy()
-            shape = [ops.shape(wff.tensor)]
+            # Keep variable axes before any singleton dimensions retained by keepdims.
+            shape = ops.shape(wff.tensor)
+            dimensions = [shape[i] for i in range(ops.ndim(wff.tensor))]
             for name in missing:
-                shape.append(ops.shape(aggreg_vars[name].tensor)[:1])
-                wff.tensor = ops.expand_dims(wff.tensor, axis=-1)
-            wff.tensor = ops.broadcast_to(wff.tensor, ops.concat(shape, axis=0))
-            wff.free_vars.extend(missing)
+                axis = len(wff.free_vars)
+                dimensions.insert(axis, ops.shape(aggreg_vars[name].tensor)[0])
+                wff.tensor = ops.expand_dims(wff.tensor, axis=axis)
+                wff.free_vars.append(name)
+            wff.tensor = ops.broadcast_to(wff.tensor, ops.stack(dimensions))
 
         aggreg_axes = [wff.free_vars.index(var) for var in aggreg_vars]
         if mask is not None:
             mask.tensor = ops.cast(mask.tensor, ops.bool)
             dense_mask = mask.tensor
-            for _ in range(len(wff.free_vars) - len(mask.free_vars)):
+            for _ in range(ops.ndim(wff.tensor) - ops.ndim(mask.tensor)):
                 dense_mask = ops.expand_dims(dense_mask, axis=-1)
             dense_mask = ops.logical_and(ops.ones_like(wff.tensor, dtype=ops.bool), dense_mask)
             if getattr(self.aggreg_op, "supports_mask", False):

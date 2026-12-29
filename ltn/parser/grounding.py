@@ -572,7 +572,7 @@ class Grounding:
             else:
                 bound = {name: make_variable(name) for name in f.vars if name in free}
             body = self._eval(f.body, {**env, **bound}, make_variable, training)
-            # LTN rejects a quantifier over a variable that the body doesn't use
+            # The parser quantifies only variables that occur in the grounded body.
             used = [v for v in bound.values() if v.label in body.free_vars]
             return self.quantifiers[f.kind](used, body) if used else body
         raise TypeError(f"Unknown node {f!r}.")

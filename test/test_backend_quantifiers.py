@@ -115,6 +115,22 @@ check_formula(product((y, z), body, keepdims=True), np.array([.2, .5])[:, None, 
 guard = Formula(tensor([1., 0.]), ["x"])
 check_formula(product(y, body, mask=guard), [.2**3, 1.], ["x"])
 check_formula(body, [.2, .5], ["x"])
+if backend == "torch":
+    # Expanded views let us check a domain length that float32 cannot represent exactly.
+    size = 2**24 + 1
+    large = ltn.Variable("large", tensor([[0.]]).expand(size, 1))
+    def first(xs, axis):
+        assert xs.shape[axis[0]] == size, xs.shape
+        return xs[0]
+    first_value = ltn.Wrapper_Quantifier(first, "forall")
+    check_formula(first_value(large, ltn.Proposition(.5, trainable=False)), .5, [])
+
+# A retained singleton from a previous quantifier is not the new variable's axis.
+kept = product(x, body, keepdims=True)
+check_formula(product(y, kept), [.1**3], [])
+check_formula(product(empty, kept), [1.], [])
+check_formula(product(y, kept, mask=guard), [[.1**3], [1.]], ["x"])
+check_formula(kept, [.1], [])
 for domain, truth, derivative in ((y, [.2, .5], [1., 1.]), (empty, [1., 1.], [0., 0.])):
     actual, gradient = value_and_gradient(
         lambda data: forall(domain, Formula(data, ["x"])).tensor, [.2, .5]
