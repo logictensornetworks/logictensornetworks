@@ -159,13 +159,15 @@ def _flatten_free_dims(exprs: list[Expression], in_place: bool = False) -> list[
     if not in_place:
         exprs = [expr._copy() for expr in exprs]
     for expr in exprs:
+        # Only unknown dimensions need runtime shape operations in a TensorFlow graph.
+        shape = expr.tensor.shape
+        if any(dim is None for dim in shape):
+            dynamic = ops.shape(expr.tensor)
+            shape = [dynamic[i] if dim is None else dim for i, dim in enumerate(shape)]
         # A zero-width feature axis makes an inferred batch size (-1) ambiguous.
-        # Read dimensions at runtime so feature widths can vary under tf.function.
-        shape = ops.shape(expr.tensor)
         n_free = len(expr.free_vars)
-        batch = math.prod(shape[i] for i in range(n_free))
-        features = [shape[i] for i in range(n_free, ops.ndim(expr.tensor))]
-        expr.tensor = ops.reshape(expr.tensor, [batch, *features])
+        batch = math.prod(shape[:n_free])
+        expr.tensor = ops.reshape(expr.tensor, [batch, *shape[n_free:]])
         expr.free_vars = ["_flat_" + "_".join(expr.free_vars)]
     return exprs
 
