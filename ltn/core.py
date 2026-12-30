@@ -112,7 +112,9 @@ class Variable(Term):
         free_vars = [label]
         super().__init__(tensor, free_vars=free_vars)
         self.label: VarLabel = label
-        self.locked_diag_label: str = None
+        self.locked_diag_label: str | None = None
+        self._diag_group: object | None = None
+        self._locked_diag_group: object | None = None
 
     def __repr__(self) -> str:
         return (
@@ -391,14 +393,17 @@ def diag(*variables: Variable) -> list[Variable]:
                 "Trying to diag a variable that is already temporarily " + f"diagged: {var.label}."
             )
     diag_label = "diag_" + "_".join(_diag_member(var.label) for var in variables)
+    group = object()  # Independent pairings can have the same labels.
     for var in variables:
         var.free_vars = [diag_label]
+        var._diag_group = group
     return variables
 
 
 def undiag(*variables: Variable) -> list[Variable]:
     for var in variables:
         var.free_vars = [var.locked_diag_label] if var.locked_diag_label else [var.label]
+        var._diag_group = var._locked_diag_group
     return variables
 
 
@@ -411,8 +416,10 @@ def diag_lock(*variables: Variable) -> list[Variable]:
                 + f"{var.label}.\nCall `diag_lock` on variables when they are undiagged."
             )
     diag_label = "diaglock_" + "_".join(_diag_member(var.label) for var in variables)
+    group = object()
     for var in variables:
         var.locked_diag_label = diag_label
+        var._locked_diag_group = var._diag_group = group
         var.free_vars = [var.locked_diag_label]
 
 
@@ -539,9 +546,12 @@ class Wrapper_Quantifier:
                 )
             # Several members share a diagonal axis, but two distinct groups must
             # never overwrite each other's domain under the same member names.
-            if members.setdefault((name, var.label), var) is not var:
+            previous = aggreg_vars.get(name)
+            if members.setdefault((name, var.label), var) is not var or (
+                previous is not None and previous._diag_group is not var._diag_group
+            ):
                 undiag(*variables)
-                raise ValueError(f"Different quantified variables share the label {var.label!r}.")
+                raise ValueError(f"Different quantified variables share the label {name!r}.")
             aggreg_vars[name] = var
 
         if mask is not None:

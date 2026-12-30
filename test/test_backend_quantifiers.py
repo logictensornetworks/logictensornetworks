@@ -238,6 +238,15 @@ for pair in (ltn.diag, ltn.diag_lock):
             product(groups, ltn.Proposition(.5, False))
         assert all(v.free_vars == [v.locked_diag_label or v.label] for v in groups)
 
+        # A single member can represent each axis. Their own labels need not collide.
+        if pair is ltn.diag:
+            pair(*left)
+            pair(*right)
+        representatives = [right[1], left[0]] if reverse else [left[0], right[1]]
+        with np.testing.assert_raises_regex(ValueError, "share the label"):
+            product(representatives, ltn.Proposition(.5, False))
+        assert all(v.free_vars == [v.locked_diag_label or v.label] for v in representatives)
+
         # The separator in a label must not make independent pairs share an axis.
         left = [ltn.Variable(name,[0.,1.]) for name in ("a_b","c")]
         right = [ltn.Variable(name,[0.,1.,2.]) for name in ("a","b_c")]
@@ -327,6 +336,9 @@ ltn.diag_lock(a, b)
 check_formula(quantifier((a, b), predicate([a, b])), expected.mean(), [])
 assert a.free_vars == ["diaglock_a_b"] and b.free_vars == ["diaglock_a_b"]
 assert tuple(predicate([a, b]).tensor.shape) == (3,)
+# A temporary pairing of one member must restore its original group afterwards.
+check_formula(product(ltn.diag(a,y), ltn.Proposition(.5,False)), .5**3, [])
+check_formula(product([a,b], ltn.Proposition(.5,False)), .5**3, [])
 
 # Taking one index removes its axis; repeated/reordered indices preserve it.
 check_formula(wff.take("y", 1), values[:, 1, :], ["x", "z"])
