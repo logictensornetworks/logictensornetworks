@@ -8,6 +8,7 @@ wrap the operator with `ltn.Wrapper_Connective` or `ltn.Wrapper_Quantifier`.
 
 from collections.abc import Callable
 from functools import wraps
+from numbers import Real
 from typing import Any
 from warnings import warn
 
@@ -209,16 +210,24 @@ class Aggreg_Mean:
         return ops.reduce_mean(xs, axis=axis, keepdims=keepdims)
 
 
+def _check_p(p: Any) -> None:
+    """Reject a numeric `p` of 0, for which the exponent `1 / p` is undefined."""
+    if isinstance(p, Real) and p == 0:
+        raise ValueError(f"`p` must be a non-zero number, got p={p!r}")
+
+
 class Aggreg_pMean:
     supports_mask = True
 
     def __init__(self, p=2, stable=True):
+        _check_p(p)
         self.p = p
         self.stable = stable
 
     @_check_backend
     def __call__(self, xs, axis=None, keepdims=False, p=None, stable=None, *, mask=None):
         p = self.p if p is None else p
+        _check_p(p)
         stable = self.stable if stable is None else stable
         if stable:
             xs = not_zeros(xs)
@@ -231,12 +240,14 @@ class Aggreg_pMeanError:
     supports_mask = True
 
     def __init__(self, p=2, stable=True):
+        _check_p(p)
         self.p = p
         self.stable = stable
 
     @_check_backend
     def __call__(self, xs, axis=None, keepdims=False, p=None, stable=None, *, mask=None):
         p = self.p if p is None else p
+        _check_p(p)
         stable = self.stable if stable is None else stable
         if stable:
             xs = not_ones(xs)
