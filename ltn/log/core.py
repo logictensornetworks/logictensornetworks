@@ -104,19 +104,25 @@ def _nlog_sigmoid(logits: Any) -> Any:
 def _nlog_softmax(logits: Any) -> Any:
     """log(1 - softmax(z)_i), stably, on the last axis.
 
-    At most one class has log probability above -0.5 (probability above 0.6).
-    Compute its complement as the sum of all other probabilities, even when its
-    own probability rounds to one. For the other classes log1p is accurate.
+    At most one class has log probability above -0.5. Its complement equals
+    sigmoid(logsumexp(other logits) - z_i), even if its own probability
+    rounds to one. For the other classes log1p is accurate.
     """
     log_probs = ops.log_softmax(logits)
     small = ops.logical_not(log_probs > -0.5)
-    others = ops.where(small, log_probs, -np.inf)
-    # Center before logsumexp so its backward pass preserves ties far below the winner.
-    # With one class there are no other probabilities. Return -inf with zero gradient.
+    log_small = ops.where(small, log_probs, -np.inf)
+
+    # Center the other logits before subtracting the winner. Subtracting a very
+    # large winner first can round distinct alternatives to the same value.
+    others = ops.where(small, logits, -np.inf)
     shift = ops.stop_gradient(ops.reduce_max(others, axis=-1, keepdims=True))
-    centered = ops.where(ops.is_finite(shift), others - shift, 0.0)
-    log_others = shift + ops.reduce_logsumexp(centered, axis=-1, keepdims=True)
-    return ops.where(small, ops.log1p(-ops.exp(others)), log_others)
+    has_others = ops.is_finite(shift)
+    centered = ops.where(has_others, others - shift, 0.0)
+    # Subtract the common offset before adding the logsumexp correction.
+    gap = (shift - logits) + ops.reduce_logsumexp(centered, axis=-1, keepdims=True)
+    # With a single class the complement is zero, independent of the logit.
+    log_complement = ops.where(has_others, ops.log_sigmoid(gap), -np.inf)
+    return ops.where(small, ops.log1p(-ops.exp(log_small)), log_complement)
 
 
 _LOG_ACTIVATIONS: dict[str, tuple[Callable, Callable]] = {

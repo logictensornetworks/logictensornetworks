@@ -102,8 +102,29 @@ for name, bad in [("fraction", [0.5]), ("negative", [-1]), ("too_large", [4])]:
         results[name] = "raised"
 results["no_parameters"] = Softmax.trainable_variables == []
 
-# A common offset must not erase the contribution of the other classes.
 index = ltn.Constant(0, trainable=False)
+
+def check_dominant_logits(nlog_gradient):
+    # For a near-certain winner, the alternatives split the gradient in proportion
+    # to their exponentials, even if subtracting the winner would erase their gap.
+    q = 1 / (1 + np.exp(-1.))
+    for dtype, top, tol in [(np.float16, 4096., 1e-3), (np.float32, 1e8, 1e-6)]:
+        logits = np.array([[top, 0., -1.], [top, 0., 0.]], dtype=dtype)
+        value, grad = nlog_gradient(logits)
+        np.testing.assert_allclose(value, [-top, -top], rtol=tol)
+        np.testing.assert_allclose(grad, [[-1., q, 1 - q], [-1., .5, .5]], atol=tol)
+
+    # A common offset must preserve the contribution of both alternatives.
+    logits = np.array([[8., 0., 0.], [1e8, 1e8 - 8., 1e8 - 8.]], dtype=np.float32)
+    value, grad = nlog_gradient(logits)
+    p = 1 / (1 + 2 * np.exp(-8.))
+    np.testing.assert_allclose(value, [-np.logaddexp(0., 8. - np.log(2.))] * 2, atol=1e-6)
+    np.testing.assert_allclose(grad, [[-p, p / 2, p / 2]] * 2, atol=1e-6)
+
+    value, grad = nlog_gradient(np.array([[2.]], dtype=np.float32))
+    np.testing.assert_array_equal(value, [-np.inf])
+    np.testing.assert_array_equal(grad, [[0.]])
+
 if ltn.get_backend() == "tensorflow":
     @tf.function
     def nlog_gradient(values):
@@ -119,10 +140,18 @@ if ltn.get_backend() == "tensorflow":
         np.testing.assert_allclose(value, [-np.logaddexp(0., 3.)], rtol=tol)
         p = 1 / (1 + np.exp(-3.))
         np.testing.assert_allclose(grad, [[-p, p]], rtol=tol)
+    check_dominant_logits(nlog_gradient)
     value, grad = nlog_gradient(tf.constant([[0., 0.], [1e8, 1e8]]))
     np.testing.assert_allclose(value, [-np.log(2.)] * 2, atol=1e-6)
     np.testing.assert_allclose(grad, [[-.5, .5]] * 2, atol=1e-6)
 else:
+    def nlog_gradient(logits):
+        values = torch.tensor(logits, device=device, requires_grad=True)
+        term = ltn.core.Term(values, ["x"])
+        result = Softmax.nlog([term, index], training=False).tensor
+        grad, = torch.autograd.grad(result.sum(), values)
+        return result.detach().cpu(), grad.cpu()
+
     devices = ["cpu"]
     if torch.backends.mps.is_available():
         devices.append("mps")
@@ -139,11 +168,7 @@ else:
         grad, = torch.autograd.grad(value.sum(), values)
         np.testing.assert_allclose(grad.cpu(), [[-.5, .5]] * 2, atol=1e-6)
 
-    for logits, target in [([1e8, 0., 0.], [-1., .5, .5]), ([2.], [0.])]:
-        scores = ltn.Constant(logits, trainable=True)
-        result = Softmax.nlog([scores, index]).tensor
-        grad, = torch.autograd.grad(result, scores.tensor)
-        np.testing.assert_allclose(grad.detach(), target, atol=1e-6)
+        check_dominant_logits(nlog_gradient)
 print(json.dumps(results))
 """
 
