@@ -176,6 +176,8 @@ class _Model:
             flat_inputs = _flatten_free_dims(inputs)
             t_outputs = nn.call_model(self.model, flat_inputs[0].tensor, *args, **kwargs)
         else:
+            if not inputs:
+                raise ValueError("A predicate or function needs at least one input term.")
             inputs = broadcast_exprs(inputs)
             flat_inputs = _flatten_free_dims(inputs)
             t_outputs = nn.call_model(self.model, as_tensors(flat_inputs), *args, **kwargs)
@@ -308,6 +310,8 @@ class Predicate(_Model):
 
     @classmethod
     def MLP(cls: Predicate, input_shapes, hidden_layer_sizes=(16, 16)) -> Predicate:
+        if not input_shapes:
+            raise ValueError("input_shapes must list at least one input shape.")
         return cls(nn.MLP(input_shapes, hidden_layer_sizes=hidden_layer_sizes))
 
     @classmethod
@@ -340,6 +344,8 @@ class Function(_Model):
 
     @classmethod
     def MLP(cls: Function, input_shapes, output_shape, hidden_layer_sizes=(16, 16)) -> Function:
+        if not input_shapes:
+            raise ValueError("input_shapes must list at least one input shape.")
         return cls(nn.MLP(input_shapes, output_shape, hidden_layer_sizes=hidden_layer_sizes))
 
     @classmethod
