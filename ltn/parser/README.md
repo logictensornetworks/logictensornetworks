@@ -55,8 +55,9 @@ A variable with a named domain contributes one copy of the body per individual,
 even if the variable is absent from the body. For example, with a product quantifier,
 `forall x: Sample. p` evaluates to 0.36 if `Sample` has two individuals and `p` has
 truth 0.6. If you omit `Sample` entirely, an unused binder leaves the body unchanged
-(0.6). If you explicitly supply `domains={"Sample": []}`, `forall` returns 1 and
-`exists` returns 0 for an unused variable. A variable that occurs in the body
+(0.6). If you supply `domains={"Sample": []}` or clear the domain in place with
+`grounding.domains["Sample"].clear()`, `forall` returns 1 and `exists` returns 0
+for an unused variable. A variable that occurs in the body
 requires individuals. Untyped TPTP formulas skip unused binders over the implicit domain.
 
 There are no declarations. Domain names come from the quantifiers: pass their individuals with `Grounding(problem, domains={...})`, as lists of `ltn.Constant`s. As in native LTN, a domain only selects the individuals a variable ranges over, and a predicate can be applied to variables of any domain. So labelled subsets of the data can be domains of their own: `forall x: Positive. a(x)` and `forall x: Negative. not a(x)`. Predicates get a default MLP, like in TPTP; replace them in `grounding.predicates`. Queries given as text to `evaluate()` use the same syntax and must use the problem's domains.

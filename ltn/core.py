@@ -13,6 +13,7 @@ FloatTensorLike = Any
 class Expression:
     # Positions kept by a reduction. Singleton domains are still real free variables.
     _kept_axes: tuple[int, ...] = ()
+    _is_empty_aggregate = False
 
     def _without_kept_axes(self) -> Expression:
         """Put the free variables on consecutive axes before composing formulas."""
@@ -26,9 +27,10 @@ class Expression:
     def _append_kept_axes(self, count: int) -> None:
         """Preserve inherited singleton dimensions after the new formula's axes."""
         if count:
-            start = ops.ndim(self.tensor)
-            for _ in range(count):
-                self.tensor = ops.expand_dims(self.tensor, axis=-1)
+            # Positions are known even if a traced tensor has extra axes of unknown rank.
+            start = len(self.free_vars) + len(self._kept_axes)
+            for axis in range(start, start + count):
+                self.tensor = ops.expand_dims(self.tensor, axis=axis)
             self._kept_axes += tuple(range(start, start + count))
 
     def __init__(self, tensor: Any, free_vars: list[VarLabel]) -> None:
@@ -88,6 +90,7 @@ class Formula(Expression):
     def _copy(self) -> Formula:
         result = Formula(self.tensor, self.free_vars.copy())
         result._kept_axes = self._kept_axes
+        result._is_empty_aggregate = self._is_empty_aggregate
         return result
 
 
@@ -521,6 +524,7 @@ class Wrapper_Quantifier:
             axes.update(mask.free_vars)
         diagonal_axes = [axis for axis in axes if axis.startswith(("diag_", "diaglock_"))]
         aggreg_vars = {}
+        members = {}
         for var in variables:
             name = var.free_vars[0]
             # A cached Cartesian or differently paired formula is not an unused domain.
@@ -533,9 +537,11 @@ class Wrapper_Quantifier:
                     f"Set the diagonal pairing of {var.label} before computing the formula "
                     "and its mask. Recompute any cached terms after changing the pairing."
                 )
-            if name in aggreg_vars and name == var.label and aggreg_vars[name] is not var:
+            # Several members share a diagonal axis, but two distinct groups must
+            # never overwrite each other's domain under the same member names.
+            if members.setdefault((name, var.label), var) is not var:
                 undiag(*variables)
-                raise ValueError(f"Different quantified variables share the label {name!r}.")
+                raise ValueError(f"Different quantified variables share the label {var.label!r}.")
             aggreg_vars[name] = var
 
         if mask is not None:
@@ -581,8 +587,15 @@ class Wrapper_Quantifier:
             mask.tensor = ops.cast(mask.tensor, ops.bool)
             # Broadcasting an unused domain may have just moved a fixed scalar to its GPU.
             dense_mask = ops.align_scalar_devices([wff.tensor, mask.tensor])[1]
-            for _ in range(ops.ndim(wff.tensor) - ops.ndim(mask.tensor)):
-                dense_mask = ops.expand_dims(dense_mask, axis=-1)
+            body_rank, mask_rank = ops.ndim(wff.tensor), ops.ndim(dense_mask)
+            if body_rank is None or mask_rank is None:
+                extra = ops.rank(wff.tensor) - ops.rank(dense_mask)
+                padding = ops.ones([extra], dtype=ops.int32)
+                shape = ops.concat([ops.shape(dense_mask), padding], axis=0)
+                dense_mask = ops.reshape(dense_mask, shape)
+            else:
+                for _ in range(body_rank - mask_rank):
+                    dense_mask = ops.expand_dims(dense_mask, axis=-1)
             dense_mask = ops.logical_and(ops.ones_like(wff.tensor, dtype=ops.bool), dense_mask)
             if getattr(self.aggreg_op, "supports_mask", False):
                 t_result = self.aggreg_op(wff.tensor, axis=aggreg_axes, mask=dense_mask, **kwargs)
@@ -659,7 +672,12 @@ def transpose_free_vars(
     # Keep retained singleton axes in place while reordering the live variables.
     for axis in expr._kept_axes:
         perm.insert(axis, axis)
-    perm.extend(range(len(expr.free_vars) + len(expr._kept_axes), len(expr.tensor.shape)))
+    rank = ops.ndim(expr.tensor)
+    if rank is None:
+        trailing = ops.range(len(perm), ops.rank(expr.tensor))
+        perm = ops.concat([ops.constant(perm, dtype=ops.int32), trailing], axis=0)
+    else:
+        perm.extend(range(len(perm), rank))
     if not in_place:
         expr = expr._copy()
     expr.tensor = ops.transpose(expr.tensor, perm)

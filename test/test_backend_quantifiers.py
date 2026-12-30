@@ -226,9 +226,19 @@ with np.testing.assert_raises_regex(ValueError, "cached terms"):
 with np.testing.assert_raises_regex(ValueError, "cached terms"):
     forall(logits,cached_rule)
 
-# The separator in a label must not make independent pairs share an axis.
 for pair in (ltn.diag, ltn.diag_lock):
     for reverse in (False,True):
+        # An unused domain must not depend on which same-named group was listed last.
+        left = [ltn.Variable(name, [0.,1.]) for name in ("i","j")]
+        right = [ltn.Variable(name, [0.,1.,2.]) for name in ("i","j")]
+        pair(*left)
+        pair(*right)
+        groups = right+left if reverse else left+right
+        with np.testing.assert_raises_regex(ValueError, "share the label"):
+            product(groups, ltn.Proposition(.5, False))
+        assert all(v.free_vars == [v.locked_diag_label or v.label] for v in groups)
+
+        # The separator in a label must not make independent pairs share an axis.
         left = [ltn.Variable(name,[0.,1.]) for name in ("a_b","c")]
         right = [ltn.Variable(name,[0.,1.,2.]) for name in ("a","b_c")]
         pair(*left)

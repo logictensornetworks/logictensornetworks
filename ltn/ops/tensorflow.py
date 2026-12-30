@@ -155,15 +155,28 @@ def masked_aggregate(
 ) -> tf.Tensor:
     """Apply a custom aggregator to selected values using TensorFlow's ragged rows."""
     axes = [axis] if isinstance(axis, int) else list(axis)
-    axes = [a % len(values.shape) for a in axes]
-    remaining = [a for a in builtins.range(len(values.shape)) if a not in axes]
     dimensions = tf.shape(values)
-    # an explicit dtype: an empty list (every axis aggregated) would otherwise become float32
-    output_shape = tf.gather(dimensions, tf.constant(remaining, dtype=tf.int32))
-    ordered = tf.transpose(values, remaining + axes)
-    ordered_mask = tf.transpose(tf.broadcast_to(mask, dimensions), remaining + axes)
+    rank = values.shape.rank
+    if rank is None:
+        # A traced formula can have trailing axes unknown at trace time.
+        rank = tf.rank(values)
+        indices = tf.range(rank)
+        reduced = tf.constant(axes, dtype=tf.int32) % rank
+        keep = tf.reduce_all(indices[:, None] != reduced, axis=1)
+        remaining = tf.boolean_mask(indices, keep)
+        order = tf.concat([remaining, reduced], axis=0)
+    else:
+        axes = [a % rank for a in axes]
+        kept = [a for a in builtins.range(rank) if a not in axes]
+        remaining = tf.constant(kept, dtype=tf.int32)
+        reduced = tf.constant(axes, dtype=tf.int32)
+        order = kept + axes
+        keep = tf.constant([a not in axes for a in builtins.range(rank)], dtype=tf.bool)
+    output_shape = tf.gather(dimensions, remaining)
+    ordered = tf.transpose(values, order)
+    ordered_mask = tf.transpose(tf.broadcast_to(mask, dimensions), order)
     rows = tf.reduce_prod(output_shape)
-    columns = tf.reduce_prod(tf.gather(dimensions, tf.constant(axes, dtype=tf.int32)))
+    columns = tf.reduce_prod(tf.gather(dimensions, reduced))
     selected = tf.ragged.boolean_mask(
         tf.reshape(ordered, [rows, columns]), tf.reshape(ordered_mask, [rows, columns])
     )
@@ -172,9 +185,7 @@ def masked_aggregate(
     if isinstance(result, tf.RaggedTensor):
         result = result.to_tensor()
     if keepdims:
-        output_shape = tf.stack(
-            [1 if a in axes else dimensions[a] for a in builtins.range(len(values.shape))]
-        )
+        output_shape = tf.where(keep, dimensions, 1)
     return tf.reshape(result, output_shape)
 
 

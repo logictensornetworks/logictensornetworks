@@ -98,6 +98,49 @@ class TestEmptyQuantifierDomains(unittest.TestCase):
         for values in ([0.25, 0.75], [[0.25], [0.75]]):
             np.testing.assert_allclose(evaluate(tf.constant(values)), np.square(values))
 
+    def test_unknown_rank_with_guard_and_missing_variable(self) -> None:
+        y = ltn.Variable("y", [0.0, 1.0])
+        product = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Prod(), "forall")
+
+        @tf.function(input_signature=[tf.TensorSpec(None), tf.TensorSpec(None)])
+        def evaluate(values: tf.Tensor, guard: tf.Tensor) -> tf.Tensor:
+            body = core.Formula(values, ["x"])
+            return product(y, body, mask=core.Formula(guard, ["x"])).tensor
+
+        for shape in ((2,), (2, 1)):
+            values = tf.reshape([0.25, 0.75], shape)
+            result = evaluate(values, tf.constant([1.0, 0.0]))
+            np.testing.assert_array_equal(result, np.reshape([0.0625, 1.0], shape))
+
+    def test_unknown_rank_with_custom_masked_reduction(self) -> None:
+        y = ltn.Variable("y", [0.0, 1.0])
+        mean = ltn.Wrapper_Quantifier(tf.reduce_mean, "forall")
+        guard = core.Formula(tf.constant([1.0, 0.0]), ["x"])
+
+        @tf.function(input_signature=[tf.TensorSpec(None)])
+        def evaluate(values: tf.Tensor) -> tf.Tensor:
+            return mean(y, core.Formula(values, ["x"]), mask=guard, keepdims=True).tensor
+
+        for shape in ((2,), (2, 1)):
+            values = tf.reshape([0.25, 0.75], shape)
+            expected = np.reshape([0.25, 1.0], (2, 1, *shape[1:]))
+            np.testing.assert_array_equal(evaluate(values), expected)
+
+    def test_nested_quantifiers_with_unknown_rank(self) -> None:
+        x = ltn.Variable("x", [0.0, 1.0])
+        y = ltn.Variable("y", [0.0, 1.0])
+        mean = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), "forall")
+
+        @tf.function(input_signature=[tf.TensorSpec(None)])
+        def evaluate(values: tf.Tensor) -> tf.Tensor:
+            kept = mean(x, core.Formula(values, ["x", "y"]), keepdims=True)
+            return mean(y, kept).tensor
+
+        for shape in ((2, 2), (2, 2, 1)):
+            values = tf.reshape([0.25, 0.5, 0.5, 0.75], shape)
+            result = evaluate(values)
+            np.testing.assert_array_equal(result, np.full((1, *shape[2:]), 0.5))
+
     def test_partial_and_joint_quantification_with_dynamic_domains(self):
         x = ltn.Variable("x", tf.zeros([0, 1]))
         y = ltn.Variable("y", tf.zeros([3, 1]))

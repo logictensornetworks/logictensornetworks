@@ -67,9 +67,23 @@ def test_omitted_domain_does_not_make_an_unused_binder_vacuously_true() -> None:
     assert float(grounding.evaluate("exists x: Sample. p").tensor) == pytest.approx(0.6)
     grounding.domains["Sample"].extend([ltn.Constant([a], False) for a in (0.0, 1.0)])
     assert float(grounding.evaluate(rule).tensor) == pytest.approx(0.36)
+    grounding.domains["Sample"].clear()
+    assert float(grounding.evaluate(rule).tensor) == 1.0
+    assert float(grounding.evaluate("exists x: Sample. p").tensor) == 0.0
     grounding.domains["Sample"] = []
     assert float(grounding.evaluate(rule).tensor) == 1.0
     assert float(grounding.evaluate("exists x: Sample. p").tensor) == 0.0
+
+
+def test_removing_the_last_individual_makes_a_domain_explicitly_empty() -> None:
+    rule = "forall x: Sample. p"
+    grounding = Grounding(fol.parse(rule))
+    sample = grounding.domains["Sample"]
+    assert float(grounding.evaluate(rule).tensor) == 0.5
+    individual = ltn.Constant([0.0], False)
+    sample.append(individual)
+    assert sample.pop() is individual
+    assert float(grounding.evaluate(rule).tensor) == 1.0
 
 
 def test_empty_named_domain_uses_quantifier_identity() -> None:

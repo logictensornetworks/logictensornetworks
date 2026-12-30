@@ -23,12 +23,14 @@ class LogFormula(core.Expression):
     def _copy(self) -> LogFormula:
         result = LogFormula(self.tensor, self.free_vars.copy())
         result._kept_axes = self._kept_axes
+        result._is_empty_aggregate = self._is_empty_aggregate
         return result
 
     def sat(self) -> core.Formula:
         """The truth degrees, in [0, 1]."""
         result = core.Formula(ops.exp(self.tensor), self.free_vars.copy())
         result._kept_axes = self._kept_axes
+        result._is_empty_aggregate = self._is_empty_aggregate
         return result
 
 

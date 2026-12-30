@@ -39,8 +39,28 @@ def smooth_equality(alpha: float = 1.0) -> ltn.Predicate:
     )
 
 
+def _track_removal(method: Callable) -> Callable:
+    """Remember when an in-place edit empties a default domain."""
+
+    @functools.wraps(method)
+    def edit(domain: _DefaultDomain, *args: object, **kwargs: object) -> object:
+        result = method(domain, *args, **kwargs)
+        domain.cleared = not domain
+        return result
+
+    return edit
+
+
 class _DefaultDomain(list):
-    """Keep unassigned sorts mutable and distinguish them from an explicit empty list."""
+    """An untouched empty domain is omitted. Removing its last individual makes it explicit."""
+
+    cleared = False
+    clear = _track_removal(list.clear)
+    pop = _track_removal(list.pop)
+    remove = _track_removal(list.remove)
+    __delitem__ = _track_removal(list.__delitem__)
+    __setitem__ = _track_removal(list.__setitem__)
+    __imul__ = _track_removal(list.__imul__)
 
 
 class Grounding:
@@ -287,7 +307,10 @@ class Grounding:
                 else:
                     size = len(build_domain(sort))
                     domain = self.domains.get(sort)
-                    if not size and (domain is None or isinstance(domain, _DefaultDomain)):
+                    omitted = domain is None or (
+                        isinstance(domain, _DefaultDomain) and not domain.cleared
+                    )
+                    if not size and omitted:
                         return None
                 return ltn.Variable(name, ops.zeros((size, 0), dtype=ops.float32))
             if self.problem.typed or self.domains:
