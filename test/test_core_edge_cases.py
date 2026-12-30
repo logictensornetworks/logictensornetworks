@@ -117,6 +117,23 @@ class TestEmptyQuantifierDomains(unittest.TestCase):
                             # An empty remaining domain should produce an empty result.
                             self.assertEqual(tf.size(runner(tf.zeros([0, 2, 3]))), 0)
 
+    def test_unmasked_mean_preserves_dtype_in_graph_mode(self) -> None:
+        for semantics, empty_value in (("forall", 1.0), ("exists", 0.0)):
+            quantifier = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), semantics)
+
+            def evaluate(values: tf.Tensor) -> tf.Tensor:
+                x = ltn.Variable("x", tf.zeros_like(values, dtype=tf.float32))
+                return quantifier(x, core.Formula(values, ["x"])).tensor
+
+            for dtype in (tf.float16, tf.float32, tf.float64):
+                graph = tf.function(evaluate, input_signature=[tf.TensorSpec([None], dtype)])
+                for values, expected in (([0.25, 0.75], 0.5), ([], empty_value)):
+                    with self.subTest(semantics=semantics, dtype=dtype.name, values=values):
+                        result = graph(tf.constant(values, dtype=dtype))
+                        self.assertEqual(result.dtype, dtype)
+                        self.assertEqual(result.shape, ())
+                        self.assertEqual(float(result), expected)
+
     def test_empty_batch_has_finite_zero_gradients(self):
         predicate = ltn.Predicate.MLP([1], hidden_layer_sizes=())
         for semantics, expected in [("forall", 1.0), ("exists", 0.0)]:

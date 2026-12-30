@@ -497,15 +497,15 @@ class Wrapper_Quantifier:
             non_empty = ops.reduce_any(
                 dense_mask, axis=aggreg_axes, keepdims=kwargs.get("keepdims", False)
             )
-            t_result = ops.where(non_empty, t_result, self.empty_semantics[self.semantics])
         else:
             aggreg_axes = [wff.free_vars.index(var) for var in aggreg_vars]
             t_result = self.aggreg_op(wff.tensor, axis=aggreg_axes, **kwargs)
             # On an empty domain, aggregators can return NaN (e.g. the mean of nothing). Replacing
             # it keeps gradients finite: they flow back to an empty tensor, so the NaN never
             # reaches a weight. This avoids a conditional graph branch at every quantifier.
-            empty_domain = ops.reduce_any(ops.gather(ops.shape(wff.tensor), aggreg_axes) == 0)
-            t_result = ops.where(empty_domain, self.empty_semantics[self.semantics], t_result)
+            non_empty = ops.reduce_all(ops.gather(ops.shape(wff.tensor), aggreg_axes) > 0)
+        # Put the tensor first so tf.function gives the fallback scalar the reducer's dtype.
+        t_result = ops.where(non_empty, t_result, self.empty_semantics[self.semantics])
         free_vars_remaining = [var for var in wff.free_vars if var not in aggreg_vars]
         result = self.formula_class(t_result, free_vars_remaining)
         undiag(*variables)
