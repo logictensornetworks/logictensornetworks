@@ -193,3 +193,18 @@ class TestTransposeTermFeatures(unittest.TestCase):
         result, gradient = transpose(values)
         np.testing.assert_array_equal(result, tf.transpose(values, [1, 0, 2, 3]))
         np.testing.assert_array_equal(gradient, 2 * values)
+
+
+class TestEmptyInputs(unittest.TestCase):
+    def test_empty_predicate_and_function_inputs_raise_value_error(self):
+        predicate = ltn.Predicate.Lambda(lambda x: tf.ones([tf.shape(x)[0]]))
+        function = ltn.Function.Lambda(lambda x: x)
+        for call, message in [
+            (lambda: predicate([]), "at least one input term"),
+            (lambda: function([]), "at least one input term"),
+            (lambda: ltn.Predicate.MLP(input_shapes=[]), "at least one input shape"),
+            (lambda: ltn.Function.MLP(input_shapes=[], output_shape=2), "at least one input shape"),
+        ]:
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(ValueError, message):
+                    call()
