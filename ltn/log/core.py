@@ -21,7 +21,9 @@ class LogFormula(core.Expression):
     """A formula grounded with log truth degrees, in (-inf, 0]."""
 
     def _copy(self) -> LogFormula:
-        return LogFormula(self.tensor, self.free_vars.copy())
+        result = LogFormula(self.tensor, self.free_vars.copy())
+        result._kept_axes = self._kept_axes
+        return result
 
     def sat(self) -> core.Formula:
         """The truth degrees, in [0, 1]."""

@@ -181,7 +181,7 @@ for wrapper, value, expected in (
     assert tuple(empty.tensor.shape) == (1,)
     mixed = mean([empty, mean([value], keepdims=True)])
     np.testing.assert_allclose(array(mixed.tensor), expected)
-    np.testing.assert_allclose(array(mean([empty,value]).tensor), expected)
+    np.testing.assert_allclose(array(mean([empty._copy(), value]).tensor), expected)
 
 # A retained singleton must not broadcast against the free variable's axis.
 mean = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
@@ -189,11 +189,30 @@ x = ltn.Variable("x", [.2, .7])
 formula = ltn.Predicate.Lambda(lambda t: t[:, 0])(x)
 minimum = ltn.Wrapper_Connective(fuzzy_ops.And_Min())
 forall = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), "forall")
-for group in ([], [ltn.Proposition(1.,False)]):
-    kept = mean(group, keepdims=True)
-    paired = minimum(kept,formula)
+guard = ltn.core.Formula(tensor([1., 0.]), ["x"])
+y = ltn.Variable("y", [.1, .4, .9])
+other = ltn.Predicate.Lambda(lambda t: t[:, 0])(y)
+for group, expected in (([], .45), ([ltn.Proposition(.5, False)], .35)):
+    kept = mean(group, keepdims=True)._copy()
+    paired = minimum(kept, formula)
     assert paired.free_vars == ["x"] and tuple(paired.tensor.shape) == (2,1)
-    np.testing.assert_allclose(array(forall(x,paired).tensor), [.45])
+    closed = forall(x, paired)
+    np.testing.assert_allclose(array(closed.tensor), [expected])
+    mixed = mean([closed, ltn.Proposition(.6, False)])
+    np.testing.assert_allclose(array(mixed.tensor), (expected + .6) / 2)
+    selected = forall(x, paired, mask=guard)
+    assert selected.free_vars == [] and tuple(selected.tensor.shape) == (1,)
+    np.testing.assert_allclose(array(selected.tensor), [.2])
+    nested = forall([x, y], minimum(paired, other), mask=guard)
+    np.testing.assert_allclose(array(nested.tensor), [(.1 + .2 + .2) / 3])
+
+# A retained leading or trailing mask axis is independent of the selected individuals.
+ones = ltn.Predicate.Lambda(lambda t: t[:, 0] * 0 + 1)(y)
+for layout in (minimum(ones, guard), minimum(guard, ones)):
+    selection = forall(y, layout, keepdims=True)._copy()
+    selected = forall(x, formula, mask=selection)
+    assert tuple(selected.tensor.shape) == ()
+    np.testing.assert_allclose(array(selected.tensor), .2)
 
 # An empty knowledge base bypasses even a custom reducer.
 def custom(values, *, scale):
@@ -204,9 +223,11 @@ np.testing.assert_array_equal(array(custom_agg([], scale=.5).tensor), 1.)
 
 # Only a collection with no formulas is vacuously true.
 aggregate = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
-for invalid in (None, False, 0):
+for invalid in (None, False, 0, "", b"", "not formulas"):
     with np.testing.assert_raises(TypeError):
         aggregate(invalid)
+for collection in (set(), iter(())):
+    np.testing.assert_array_equal(array(aggregate(collection).tensor), 1.)
 formulas = np.array([ltn.Proposition(v, trainable=False) for v in (.2, .6)], dtype=object)
 np.testing.assert_allclose(array(aggregate(formulas).tensor), .4)
 np.testing.assert_allclose(array(custom_agg(iter(formulas), scale=.5).tensor), .4)
