@@ -58,6 +58,20 @@ def test_unused_named_domain_preserves_product_multiplicity() -> None:
     assert float(grounding.evaluate(rule).tensor) == pytest.approx(float(expected.tensor))
 
 
+def test_omitted_domain_does_not_make_an_unused_binder_vacuously_true() -> None:
+    rule = "forall x: Sample. p"
+    grounding = Grounding(fol.parse(rule))
+    grounding.propositions["p"] = ltn.Proposition(0.6, False)
+    grounding.quantifiers["!"] = ltn.Wrapper_Quantifier(ltn.fuzzy_ops.Aggreg_Prod(), "forall")
+    assert float(grounding.evaluate(rule).tensor) == pytest.approx(0.6)
+    assert float(grounding.evaluate("exists x: Sample. p").tensor) == pytest.approx(0.6)
+    grounding.domains["Sample"].extend([ltn.Constant([a], False) for a in (0.0, 1.0)])
+    assert float(grounding.evaluate(rule).tensor) == pytest.approx(0.36)
+    grounding.domains["Sample"] = []
+    assert float(grounding.evaluate(rule).tensor) == 1.0
+    assert float(grounding.evaluate("exists x: Sample. p").tensor) == 0.0
+
+
 def test_empty_named_domain_uses_quantifier_identity() -> None:
     grounding = Grounding(fol.parse("forall x: Sample. p"), domains={"Sample": []})
     assert float(grounding.evaluate("forall x: Sample. p").tensor) == 1.0

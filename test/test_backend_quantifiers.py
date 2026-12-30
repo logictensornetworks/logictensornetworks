@@ -8,6 +8,7 @@ import sys
 import unittest
 
 PROGRAM = r"""
+import itertools
 import os
 import warnings
 import numpy as np
@@ -148,9 +149,20 @@ for axis, var in enumerate((x, y, z)):
     others = [v for v in (x, y, z) if v is not var]
     expected = values.mean(axis=axis, keepdims=True)
     np.testing.assert_allclose(array(kept.tensor), expected, atol=2e-6)
-    reduced = forall(others, kept)
+    reduced = forall(others, kept._copy())
     check_formula(reduced, [values.mean()], [])
     assert tuple(reduced.tensor.shape) == (1,)
+    transposed = ltn.core.transpose_free_vars(kept, kept.free_vars[::-1])
+    left, right = [i for i in range(3) if i != axis]
+    np.testing.assert_allclose(array(transposed.tensor), expected.swapaxes(left, right), atol=2e-6)
+    extra = Formula(tensor([0., 1.]), ["extra"])
+    for expanded in (
+        ltn.core.broadcast_exprs([extra, kept])[1],
+        ltn.core.broadcast_wff_and_mask(kept, extra),
+    ):
+        reduced_extra = forall(others, expanded)
+        assert tuple(reduced_extra.tensor.shape) == (2, 1)
+        check_formula(reduced_extra, np.full((2, 1), values.mean()), ["extra"])
     aggregate = ltn.Wrapper_Formula_Aggregator(f.Aggreg_Mean())
     check_formula(aggregate([reduced, ltn.Proposition(.6,False)]), (values.mean()+.6)/2, [])
     check_formula(forall([*others, var], kept), [values.mean()], [])
@@ -159,7 +171,7 @@ for axis, var in enumerate((x, y, z)):
     check_formula(actual, [values.mean(axis=axis)[1].mean()], [])
     logged = ltn.log.LogFormula(tensor(np.log(values)), ["x","y","z"])
     logmean = ltn.log.Wrapper_Quantifier(ltn.log.fuzzy_ops.Aggreg_Mean(), "forall")
-    expressed = logmean(var, logged, keepdims=True).sat()
+    expressed = logmean(var, logged, keepdims=True)._copy().sat()
     check_formula(forall(others, expressed), [np.exp(np.log(values).mean(axis=axis)).mean()], [])
 
 # A 1x2 mask must select the same u rows as [0,1], irrespective of the size of v.
@@ -175,6 +187,22 @@ for guard in (minimum(score(s),score(u)), minimum(score(u),score(s))):
             check_formula(answer, 1., [])
             assert tuple(answer.tensor.shape) == ()
         check_formula(forall(u, minimum(selected_rows, score(u))), [.5] if keep else .5, [])
+
+# Evaluate all guards of length 1 through 4 in batches, including unselected rows.
+for n in range(1, 5):
+    data = np.linspace(.15, .85, n, dtype=np.float32)
+    domain = ltn.Variable("domain", data)
+    bits = np.array(list(itertools.product([False, True], repeat=n)))
+    masks = Formula(tensor(bits), ["case", "domain"])
+    expected = [data[row].mean() if row.any() else 1. for row in bits]
+    leading = forall(s, minimum(score(s), masks), keepdims=True)
+    trailing = forall(s, minimum(masks, score(s)), keepdims=True)
+    for guard in (masks, leading._copy(), trailing._copy()):
+        for m in range(1, 5):
+            extra = ltn.Variable("extra", np.ones(m))
+            result = forall([domain, extra], score(domain), mask=guard)
+            check_formula(result, expected, ["case"])
+            assert tuple(result.tensor.shape) == (len(bits),)
 
 # Reusing a Cartesian result as a diagonal expression would silently keep its old axes.
 logits = ltn.Variable("logits", [[8.,0.],[0.,8.]])

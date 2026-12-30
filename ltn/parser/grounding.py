@@ -39,6 +39,10 @@ def smooth_equality(alpha: float = 1.0) -> ltn.Predicate:
     )
 
 
+class _DefaultDomain(list):
+    """Keep unassigned sorts mutable and distinguish them from an explicit empty list."""
+
+
 class Grounding:
     """The default grounding of a problem: constants are trainable embeddings, functions and
     predicates are MLPs, propositions are trainable truth values. Variables range over the
@@ -71,7 +75,7 @@ class Grounding:
         names += [f"_individual{i}" for i in range(extra_individuals)]
         self.constants, self.domain, by_value = {}, [], {}
         self.domains: dict[str, list[str | ltn.core.Term]] = {
-            sort: [] for sort in sorted(problem.types) if sort != "$i"
+            sort: _DefaultDomain() for sort in sorted(problem.types) if sort != "$i"
         }
         for name in names:
             value = problem.values.get(name)
@@ -266,21 +270,25 @@ class Grounding:
         individuals: list[ltn.core.Term] | None,
         tape: object | None,
         training: bool,
-    ) -> Callable[..., ltn.Variable]:
+    ) -> Callable[..., ltn.Variable | None]:
         """Build the domain once, inside the current tape, only if a variable needs it."""
 
         build_domain = self._domain_builder(training)
         typed_individuals = {}
 
-        def make_variable(name: str, sort: str = "$i", *, unused: bool = False) -> ltn.Variable:
+        def make_variable(
+            name: str, sort: str = "$i", *, unused: bool = False
+        ) -> ltn.Variable | None:
             nonlocal individuals
             if unused:
                 # A vacuous binder only needs a count. Never run a model to get its features.
-                size = (
-                    len(individuals)
-                    if sort == "$i" and individuals is not None
-                    else len(build_domain(sort))
-                )
+                if sort == "$i" and individuals is not None:
+                    size = len(individuals)
+                else:
+                    size = len(build_domain(sort))
+                    domain = self.domains.get(sort)
+                    if not size and (domain is None or isinstance(domain, _DefaultDomain)):
+                        return None
                 return ltn.Variable(name, ops.zeros((size, 0), dtype=ops.float32))
             if self.problem.typed or self.domains:
                 if sort not in typed_individuals:
@@ -574,7 +582,9 @@ class Grounding:
                         suffix += 1
                         label = f"{base}_{suffix}"
                     labels.add(label)
-                    bound[name] = make_variable(label, sort, unused=name not in free)
+                    variable = make_variable(label, sort, unused=name not in free)
+                    if variable is not None:
+                        bound[name] = variable
             else:
                 bound = {name: make_variable(name) for name in f.vars if name in free}
             body = self._eval(f.body, {**env, **bound}, make_variable, training)

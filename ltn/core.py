@@ -86,7 +86,9 @@ class Formula(Expression):
         super().__init__(tensor, free_vars=free_vars)
 
     def _copy(self) -> Formula:
-        return Formula(self.tensor, self.free_vars.copy())
+        result = Formula(self.tensor, self.free_vars.copy())
+        result._kept_axes = self._kept_axes
+        return result
 
 
 class Variable(Term):
@@ -439,15 +441,12 @@ def broadcast_exprs(exprs: list[Expression], in_place: bool = False) -> list[Exp
         free_vars_in_arg = list(expr.free_vars)
         free_vars_not_in_arg = list(set(free_vars).difference(free_vars_in_arg))
         for new_free_var in free_vars_not_in_arg:
-            new_idx = len(free_vars_in_arg)
+            new_idx = len(free_vars_in_arg) + len(expr._kept_axes)
             expr.tensor = ops.expand_dims(expr.tensor, axis=new_idx)
             expr.tensor = ops.repeat(expr.tensor, free_var_to_dim[new_free_var], axis=new_idx)
             free_vars_in_arg.append(new_free_var)
-        perm = [free_vars_in_arg.index(free_var) for free_var in free_vars] + list(
-            range(len(free_vars_in_arg), len(expr.tensor.shape))
-        )
-        expr.tensor = ops.transpose(expr.tensor, perm=perm)
-        expr.free_vars = free_vars
+        expr.free_vars = free_vars_in_arg
+        transpose_free_vars(expr, free_vars, in_place=True)
     return exprs
 
 
@@ -509,14 +508,16 @@ class Wrapper_Quantifier:
                     f"The quantified variables should be instances of {Variable}. "
                     f"Got an instance of {type(x)} instead."
                 )
-        if not isinstance(wff, self.formula_class):
+        if isinstance(wff, self.formula_class):
+            kept = len(wff._kept_axes)
+            wff = wff._without_kept_axes()
+        else:
             raise TypeError(
                 f"The quantified expression should be an instance of {self.formula_class}. "
                 f"Got an instance of {type(wff)} instead."
             )
         axes = set(wff.free_vars)
         if isinstance(mask, Formula):
-            mask = mask._without_kept_axes()
             axes.update(mask.free_vars)
         diagonal_axes = [axis for axis in axes if axis.startswith(("diag_", "diaglock_"))]
         aggreg_vars = {}
@@ -537,10 +538,10 @@ class Wrapper_Quantifier:
                 raise ValueError(f"Different quantified variables share the label {name!r}.")
             aggreg_vars[name] = var
 
-        kept = len(wff._kept_axes)
-        wff = wff._without_kept_axes()
         if mask is not None:
-            if not isinstance(mask, Formula):
+            if isinstance(mask, Formula):
+                mask = mask._without_kept_axes()
+            else:
                 raise TypeError(
                     f"The mask argument should be an instance of {Formula}. "
                     f"Got an instance of {type(mask)} instead."
@@ -564,14 +565,16 @@ class Wrapper_Quantifier:
             if ops.ndim(wff.tensor) == 0:
                 domains = [aggreg_vars[name].tensor for name in missing]
                 wff.tensor = ops.align_scalar_devices([wff.tensor, *domains])[0]
-            shape = ops.shape(wff.tensor)
-            dimensions = [shape[i] for i in range(ops.ndim(wff.tensor))]
+            # Insert the new domains before any trailing dimensions, even if a traced
+            # TensorFlow formula has no static rank. Keep shape components integral.
+            axis = len(wff.free_vars)
+            sizes = ops.stack([ops.shape(aggreg_vars[name].tensor)[0] for name in missing])
+            shape = ops.convert_to_tensor(ops.shape(wff.tensor), dtype=sizes.dtype)
+            dimensions = ops.concat([shape[:axis], sizes, shape[axis:]], axis=0)
             for name in missing:
-                axis = len(wff.free_vars)
-                dimensions.insert(axis, ops.shape(aggreg_vars[name].tensor)[0])
-                wff.tensor = ops.expand_dims(wff.tensor, axis=axis)
+                wff.tensor = ops.expand_dims(wff.tensor, axis=len(wff.free_vars))
                 wff.free_vars.append(name)
-            wff.tensor = ops.broadcast_to(wff.tensor, ops.stack(dimensions))
+            wff.tensor = ops.broadcast_to(wff.tensor, dimensions)
 
         aggreg_axes = [wff.free_vars.index(var) for var in aggreg_vars]
         if mask is not None:
@@ -639,7 +642,7 @@ def broadcast_wff_and_mask(wff: Formula, mask: Formula) -> Formula:
     # 1. broadcast wff with vars that are in the mask but not yet in the formula
     mask_vars_not_in_wff = [var for var in mask.free_vars if var not in wff.free_vars]
     for var in mask_vars_not_in_wff:
-        new_idx = len(wff.free_vars)
+        new_idx = len(wff.free_vars) + len(wff._kept_axes)
         wff.tensor = ops.expand_dims(wff.tensor, axis=new_idx)
         wff.tensor = ops.repeat(wff.tensor, mask._get_dim_of_free_var(var), axis=new_idx)
         wff.free_vars.append(var)
@@ -652,8 +655,11 @@ def broadcast_wff_and_mask(wff: Formula, mask: Formula) -> Formula:
 def transpose_free_vars(
     expr: Expression, new_var_order: list[VarLabel], in_place: bool = False
 ) -> Expression:
-    perm = [expr.free_vars.index(var) for var in new_var_order]
-    perm.extend(range(len(expr.free_vars), len(expr.tensor.shape)))
+    perm = [expr._get_axis_of_free_var(var) for var in new_var_order]
+    # Keep retained singleton axes in place while reordering the live variables.
+    for axis in expr._kept_axes:
+        perm.insert(axis, axis)
+    perm.extend(range(len(expr.free_vars) + len(expr._kept_axes), len(expr.tensor.shape)))
     if not in_place:
         expr = expr._copy()
     expr.tensor = ops.transpose(expr.tensor, perm)

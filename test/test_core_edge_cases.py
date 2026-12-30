@@ -87,6 +87,17 @@ class TestEmptyQuantifierDomains(unittest.TestCase):
         np.testing.assert_array_equal(evaluate(tf.zeros([0, 2])), [0.0, 0.0, 0.0])
         np.testing.assert_allclose(evaluate(tf.zeros([2, 2])), body.tensor)
 
+    def test_missing_variable_with_unknown_body_rank(self) -> None:
+        product = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Prod(), "forall")
+        y = ltn.Variable("y", [0.0, 1.0])
+
+        @tf.function(input_signature=[tf.TensorSpec(None, tf.float32)])
+        def evaluate(values: tf.Tensor) -> tf.Tensor:
+            return product(y, core.Formula(values, ["x"])).tensor
+
+        for values in ([0.25, 0.75], [[0.25], [0.75]]):
+            np.testing.assert_allclose(evaluate(tf.constant(values)), np.square(values))
+
     def test_partial_and_joint_quantification_with_dynamic_domains(self):
         x = ltn.Variable("x", tf.zeros([0, 1]))
         y = ltn.Variable("y", tf.zeros([3, 1]))
