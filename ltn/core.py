@@ -349,6 +349,11 @@ class Function(_Model):
 
 
 def diag(*variables: Variable) -> list[Variable]:
+    """Temporarily pair equal-length variables row by row.
+
+    With dynamic lengths in tf.function, create all paired variables inside the function.
+    """
+    _check_diag_lengths(variables)
     for var in variables:
         if var.free_vars[0].startswith("diag_"):
             raise ValueError(
@@ -360,6 +365,18 @@ def diag(*variables: Variable) -> list[Variable]:
     return variables
 
 
+def _check_diag_lengths(variables: tuple[Variable, ...]) -> None:
+    message = "Diagonal variables must have the same number of individuals."
+    # torch.export uses symbolic dimensions, which support comparison but not hashing.
+    lengths = [var.tensor.shape[0] for var in variables]
+    known = [size for size in lengths if size is not None]
+    if any(size != known[0] for size in known[1:]):
+        counts = ", ".join(f"{var.label}: {var.tensor.shape[0]}" for var in variables)
+        raise ValueError(f"{message} Got {counts}.")
+    if len(known) < len(variables) and len(variables) > 1:
+        ops.check_dynamic_diag_lengths([var.tensor for var in variables], message)
+
+
 def undiag(*variables: Variable) -> list[Variable]:
     for var in variables:
         var.free_vars = [var.locked_diag_label] if var.locked_diag_label else [var.label]
@@ -367,7 +384,8 @@ def undiag(*variables: Variable) -> list[Variable]:
 
 
 def diag_lock(*variables: Variable) -> list[Variable]:
-    """In place"""
+    """Like diag, but keep the variables paired after quantification."""
+    _check_diag_lengths(variables)
     for var in variables:
         if var.free_vars[0].startswith("diag"):
             raise ValueError(
