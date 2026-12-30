@@ -154,17 +154,19 @@ def softmax(z):
 
 
 class TestLogitsCallArguments(unittest.TestCase):
-    def test_weightless_predicates_reject_misplaced_terms(self) -> None:
+    def test_weightless_predicates_reject_misplaced_expressions(self) -> None:
         scores = ltn.Variable("x", [[2.0], [-1.0]])
         index = ltn.Variable("i", [0, 0, 0])
+        formula = ltn.Predicate.Sigmoid()(scores)
         for predicate in (ltn.log.Predicate.Sigmoid(), ltn.log.Predicate.Softmax()):
             for call in (predicate, predicate.log, predicate.nlog):
-                with self.subTest(call=call):
-                    with self.assertRaisesRegex(TypeError, "class_index"):
-                        call(scores, index)
-                    with self.assertRaisesRegex(TypeError, "class_index"):
-                        call(scores, class_index=index)
-                    self.assertEqual(call([scores, index], training=True).free_vars, ["x", "i"])
+                for extra in (index, [index], (index,), formula, {"labels": [index]}):
+                    with self.subTest(call=call, extra=type(extra)):
+                        with self.assertRaisesRegex(TypeError, "class_index"):
+                            call(scores, extra)
+                        with self.assertRaisesRegex(TypeError, "class_index"):
+                            call(scores, class_index=extra)
+                self.assertEqual(call([scores, index], training=True).free_vars, ["x", "i"])
 
     def test_weightless_predicates_ignore_model_arguments(self) -> None:
         scores = ltn.Variable("x", [[2.0, -1.0], [-1.0, 0.0]])

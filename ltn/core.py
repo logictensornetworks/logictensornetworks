@@ -238,6 +238,8 @@ class Predicate(_Model):
 
         Called as `P([logits, class_index])`, like `Softmax`, or as `P(logits)` when the logits
         term has one logit per individual (with or without a class axis of size one).
+        Extra model arguments such as `training` are ignored. Pass all LTN terms in the first
+        argument.
         """
         return cls(_LogitsActivation(ops.sigmoid, index_required=False))
 
@@ -248,6 +250,8 @@ class Predicate(_Model):
         The logits come from a `Function`, e.g. `logits = ltn.Function(model)`, and the predicate
         is called as `P([logits(x), class_index])`. Computing `scores = logits(x)` once and reusing
         it for several classes or formulas runs the model once per individual.
+        Extra model arguments such as `training` are ignored. Pass all LTN terms in the first
+        argument.
 
         The logits term has one class axis after its free variables. The class index is a term
         with one integer per individual, in [0, number of classes):
@@ -560,6 +564,15 @@ def transpose_free_vars(
     return expr
 
 
+def _contains_expression(value: Any) -> bool:
+    """Recognize misplaced LTN inputs among ordinary model arguments."""
+    if isinstance(value, dict):
+        return any(_contains_expression(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_contains_expression(item) for item in value)
+    return isinstance(value, Expression)
+
+
 class _LogitsActivation:
     """The weightless model of `Predicate.Sigmoid` and `Predicate.Softmax`.
 
@@ -573,7 +586,7 @@ class _LogitsActivation:
 
     def __call__(self, inputs: Term | list[Term], *args: Any, **kwargs: Any) -> Expression:
         # The logits are already computed, so model arguments such as training have no effect.
-        if any(isinstance(arg, Term) for arg in (*args, *kwargs.values())):
+        if _contains_expression(args) or _contains_expression(kwargs):
             raise TypeError("Pass all terms together as P([logits, class_index]).")
         inputs = list(inputs) if isinstance(inputs, (list, tuple)) else [inputs]
         if len(inputs) not in (1, 2):
