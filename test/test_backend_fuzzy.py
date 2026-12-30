@@ -162,6 +162,19 @@ for equality, similarity in (
     empty = ltn.Variable("empty", np.empty((3, 0)))
     np.testing.assert_array_equal(array(predicate([left, empty]).tensor), np.ones((2, 3)))
 
+    if backend == "tensorflow":
+        # Trace the already-built model without fixing even the rank of the inputs.
+        @native.function(input_signature=[native.TensorSpec(None, native.float32)] * 2)
+        def compare_unknown_rank(xs, ys):
+            return predicate.model([xs, ys])
+
+        zeros = native.zeros((2, 2))
+        np.testing.assert_allclose(compare_unknown_rank(zeros, native.ones_like(zeros)),
+                                   similarity(np.full(2, np.sqrt(2.))), atol=1e-6)
+        batch = native.zeros((2, 2, 2))
+        for args in ((batch, vectors.tensor), (vectors.tensor, batch)):
+            np.testing.assert_allclose(compare_unknown_rank(*args), expected, atol=1e-6)
+
 if backend == "tensorflow":
     equal = ltn.utils.Pred_equal_smooth_exp()
     @native.function(input_signature=[native.TensorSpec([None, None, None], native.float32)] * 2)
@@ -187,8 +200,12 @@ if importlib.util.find_spec("lark"):
     # The parser uses squared distances, so opposite matrices have truth exp(-4).
     rule = "! [X,Y] : (X = Y)"
     grounding = Grounding(tptp.parse(f"fof(t,axiom,{rule})."))
-    grounding.quantifiers["!"] = ltn.Wrapper_Quantifier(f.Aggreg_Mean(), "forall")
     data = [ltn.Constant(m, False) for m in (np.zeros((2, 2)), np.ones((2, 2)))]
+    # Default forall is the stable p-mean error with p=2, with two matches and two mismatches.
+    errors = 1 - (1 - f.eps) * np.array([1., np.exp(-4)])
+    result = grounding.evaluate(rule, individuals=data)
+    np.testing.assert_allclose(array(result.tensor), 1 - np.sqrt(np.mean(errors**2)), atol=1e-6)
+    grounding.quantifiers["!"] = ltn.Wrapper_Quantifier(f.Aggreg_Mean(), "forall")
     result = grounding.evaluate(rule, individuals=data)
     np.testing.assert_allclose(array(result.tensor), (1 + np.exp(-4)) / 2)
 

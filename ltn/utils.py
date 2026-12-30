@@ -17,15 +17,23 @@ def Pred_equal_strict():
     )
 
 
+def _align_features(x: Any, other: Any) -> Any:
+    """Pad after the batch axis so broadcasting never mixes individuals."""
+    rank, other_rank = ops.ndim(x), ops.ndim(other)
+    if rank is None or other_rank is None:
+        # A compiled TensorFlow model can receive inputs of different ranks on each call.
+        shape = ops.shape(x)
+        missing = ops.maximum(ops.rank(other) - ops.rank(x), 0)
+        padding = ops.ones([missing], dtype=ops.int32)
+        return ops.reshape(x, ops.concat([shape[:1], padding, shape[1:]], axis=0))
+    for _ in range(other_rank - rank):
+        x = ops.expand_dims(x, axis=1)
+    return x
+
+
 def _squared_euclidean_distance(u: Any, v: Any) -> Any:
     """Return one squared distance per pair, reducing over all feature axes."""
-    # Align feature ranks after the batch axis so broadcasting never mixes individuals.
-    rank_difference = ops.ndim(u) - ops.ndim(v)
-    for _ in range(rank_difference):
-        v = ops.expand_dims(v, axis=1)
-    for _ in range(-rank_difference):
-        u = ops.expand_dims(u, axis=1)
-    difference = u - v
+    difference = _align_features(u, v) - _align_features(v, u)
     return ops.reduce_sum(ops.square(difference), axis=ops.range(1, ops.rank(difference)))
 
 
