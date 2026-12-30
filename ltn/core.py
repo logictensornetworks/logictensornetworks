@@ -13,6 +13,7 @@ FloatTensorLike = Any
 class Expression:
     # Positions kept by a reduction. Singleton domains are still real free variables.
     _kept_axes: tuple[int, ...] = ()
+    _is_empty_aggregate = False
 
     def _without_kept_axes(self) -> Expression:
         """Put the free variables on consecutive axes before composing formulas."""
@@ -26,9 +27,10 @@ class Expression:
     def _append_kept_axes(self, count: int) -> None:
         """Preserve inherited singleton dimensions after the new formula's axes."""
         if count:
-            start = ops.ndim(self.tensor)
-            for _ in range(count):
-                self.tensor = ops.expand_dims(self.tensor, axis=-1)
+            # Positions are known even if a traced tensor has extra axes of unknown rank.
+            start = len(self.free_vars) + len(self._kept_axes)
+            for axis in range(start, start + count):
+                self.tensor = ops.expand_dims(self.tensor, axis=axis)
             self._kept_axes += tuple(range(start, start + count))
 
     def __init__(self, tensor: Any, free_vars: list[VarLabel]) -> None:
@@ -88,6 +90,7 @@ class Formula(Expression):
     def _copy(self) -> Formula:
         result = Formula(self.tensor, self.free_vars.copy())
         result._kept_axes = self._kept_axes
+        result._is_empty_aggregate = self._is_empty_aggregate
         return result
 
 
@@ -445,6 +448,28 @@ def broadcast_exprs(exprs: list[Expression], in_place: bool = False) -> list[Exp
     return exprs
 
 
+def _align_empty_aggregates(wffs: Sequence[Formula]) -> Sequence[Formula]:
+    """Only generated identities inherit the dtype of other formulas."""
+    empty = []
+    reference = None
+    for i, wff in enumerate(wffs):
+        if not isinstance(wff, Expression):
+            continue  # The caller validates formula types.
+        if wff._is_empty_aggregate:
+            empty.append(i)
+        elif reference is None:
+            reference = wff
+    if not empty or reference is None:
+        return wffs
+    dtype = getattr(reference.tensor, "dtype", ops.float32)
+    aligned = list(wffs)
+    for i in empty:
+        if wffs[i].tensor.dtype != dtype:
+            aligned[i] = wffs[i]._copy()
+            aligned[i].tensor = ops.cast(wffs[i].tensor, dtype)
+    return aligned
+
+
 class Wrapper_Connective:
     formula_class = Formula
 
@@ -465,6 +490,7 @@ class Wrapper_Connective:
                 )
         wffs = broadcast_exprs(_align_formula_devices(wffs), in_place=True)
         try:
+            wffs = _align_empty_aggregates(wffs)
             t_result = self.connective_op(*as_tensors(wffs), **kwargs)
         except ops.shape_error as err:
             shapes = ", ".join(str(wff.tensor.shape) for wff in wffs)
@@ -567,7 +593,8 @@ class Wrapper_Formula_Aggregator:
 
     An empty collection bypasses the reducer, including custom reducers. The result
     is 1 (0 in log space), unless the reducer specifies its own `empty_value`.
-    Only `keepdims` applies to an empty collection.
+    Only `keepdims` applies to an empty collection. Its float32 result adopts the
+    dtype of a nonempty formula when aggregated or connected with it.
     """
 
     formula_class = Formula
@@ -583,12 +610,12 @@ class Wrapper_Formula_Aggregator:
             wffs = list(wffs)
         if len(wffs) == 0:
             value = getattr(self.aggreg_op, "empty_value", self.empty_value)
-            tensor = ops.constant(value, dtype=ops.float32)
+            result = self.formula_class(ops.constant(value, dtype=ops.float32), [])
+            result._is_empty_aggregate = True
             if kwargs.get("keepdims", False):
-                result = self.formula_class(ops.expand_dims(tensor, axis=0), [])
-                result._kept_axes = (0,)
-                return result
-            return self.formula_class(tensor, [])
+                result._append_kept_axes(1)
+            return result
+        wffs = _align_empty_aggregates(wffs)
         for wff in wffs:
             if not isinstance(wff, self.formula_class):
                 raise TypeError(
@@ -631,7 +658,12 @@ def transpose_free_vars(
     # Keep retained singleton axes in place while reordering the live variables.
     for axis in expr._kept_axes:
         perm.insert(axis, axis)
-    perm.extend(range(len(expr.free_vars) + len(expr._kept_axes), len(expr.tensor.shape)))
+    rank = ops.ndim(expr.tensor)
+    if rank is None:
+        trailing = ops.range(len(perm), ops.rank(expr.tensor))
+        perm = ops.concat([ops.constant(perm, dtype=ops.int32), trailing], axis=0)
+    else:
+        perm.extend(range(len(perm), rank))
     if not in_place:
         expr = expr._copy()
     expr.tensor = ops.transpose(expr.tensor, perm)

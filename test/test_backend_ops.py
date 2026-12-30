@@ -183,6 +183,44 @@ for wrapper, value, expected in (
     np.testing.assert_allclose(array(mixed.tensor), expected)
     np.testing.assert_allclose(array(mean([empty._copy(), value]).tensor), expected)
 
+# Empty groups have no input dtype. A nonempty sibling supplies it, in either order.
+for wrapper, formula, truth, expected in (
+    (ltn, ltn.core.Formula, .5, .75),
+    (ltn.log, ltn.log.LogFormula, -.5, -.25),
+):
+    mean = wrapper.Wrapper_Formula_Aggregator(wrapper.fuzzy_ops.Aggreg_Mean())
+    for keep in (False, True):
+        empty = mean([], keepdims=keep)
+        def combine(value):
+            full = mean([formula(value, [])], keepdims=keep)
+            return mean([empty, full]).tensor, mean([full, empty._copy()]).tensor
+        if backend == "tensorflow":
+            combine = native.function(combine, autograph=False)
+        for dtype in (native.float16, native.float32, native.float64):
+            if backend == "tensorflow":
+                value = native.constant(truth, dtype)
+                with native.GradientTape() as tape:
+                    tape.watch(value)
+                    left, right = combine(value)
+                gradient = tape.gradient(left, value)
+            else:
+                value = native.tensor(truth, dtype=dtype, requires_grad=True)
+                left, right = combine(value)
+                gradient, = native.autograd.grad(left, value)
+            assert left.dtype == right.dtype == gradient.dtype == dtype
+            np.testing.assert_array_equal(array(left), expected)
+            np.testing.assert_array_equal(array(right), expected)
+            np.testing.assert_array_equal(array(gradient), .5)
+            assert empty.tensor.dtype == native.float32
+
+            if wrapper is ltn:
+                conjunction = ltn.Wrapper_Connective(fuzzy_ops.And_Min())
+            else:
+                conjunction = ltn.log.Wrapper_Connective(ltn.log.fuzzy_ops.And_Sum())
+            connected = conjunction(empty, formula(value, [])).tensor
+            assert connected.dtype == dtype
+            np.testing.assert_array_equal(array(connected), truth)
+
 # A retained singleton must not broadcast against the free variable's axis.
 mean = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
 x = ltn.Variable("x", [.2, .7])
