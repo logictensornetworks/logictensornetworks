@@ -38,6 +38,46 @@ class TestSyntax(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(fol.parse_formula(text), expected)
 
+    def test_equivalence_cannot_chain_inside_a_quantifier(self) -> None:
+        for text in (
+            "p <-> q <-> r",
+            "forall x: A. p(x) <-> q(x) <-> r",
+            "not exists x: A. p(x) <-> q <-> r",
+            "p -> forall x: A. exists y: B. q(x) <-> r(y) <-> s",
+        ):
+            column = text.rindex("<->") + 1
+            with self.subTest(text=text):
+                with self.assertRaisesRegex(SyntaxError, f"Unexpected input at column {column}:"):
+                    fol.parse_formula(text)
+                with self.assertRaisesRegex(SyntaxError, f"In line 2: .*column {column}:"):
+                    fol.parse("s\n" + text)
+
+    def test_chained_equivalence_is_reported_before_errors_in_the_tail(self) -> None:
+        for text in (
+            "p <-> q <-> (",
+            "p <-> q <-> )",
+            "p <-> q <-> @",
+            "p <-> q <-> r\n",
+            "p <-> q <->\r\n@",
+            "p <-> q <-> r and (t <-> a <-> b)",
+        ):
+            with self.subTest(text=text), self.assertRaisesRegex(SyntaxError, "at column 9:"):
+                fol.parse_formula(text)
+
+    def test_equivalence_scope_with_parentheses(self) -> None:
+        def forall(body):
+            return Quant("!", ("x",), body, ("A",))
+
+        cases = {
+            "forall x: A. (p <-> q) <-> r": forall(BinOp("<=>", BinOp("<=>", p, q), r)),
+            "forall x: A. p <-> (q <-> r)": forall(BinOp("<=>", p, BinOp("<=>", q, r))),
+            "(forall x: A. p <-> q) <-> r": BinOp("<=>", forall(BinOp("<=>", p, q)), r),
+            "p <-> forall x: A. q <-> r": BinOp("<=>", p, forall(BinOp("<=>", q, r))),
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(fol.parse_formula(text), expected)
+
     def test_one_axiom_per_line_with_comments(self) -> None:
         problem = fol.parse("""
             # People

@@ -40,7 +40,7 @@ The syntax, from loosest to tightest binding:
 | Syntax | Meaning |
 |---|---|
 | `forall x, y: A, z: B. ...` | for all `x` and `y` in domain `A` and `z` in domain `B`; `exists` likewise. The scope extends as far right as possible. |
-| `p <-> q` | equivalence |
+| `p <-> q` | equivalence. Use parentheses for nested equivalences, e.g. `p <-> (q <-> r)`. |
 | `p -> q` | implication; `p -> q -> r` is `p -> (q -> r)` |
 | `p or q` | disjunction |
 | `p and q` | conjunction |
