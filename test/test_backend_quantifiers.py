@@ -204,6 +204,26 @@ for pair in (ltn.diag, ltn.diag_lock):
         np.testing.assert_allclose(rewrap(single.tensor), 2 * single.tensor)
         with np.testing.assert_raises(native.errors.InvalidArgumentError):
             rewrap(y.tensor)
+    else:
+        # A shared symbolic row count must stay dynamic when exporting the model.
+        class PairedSum(native.nn.Module):
+            def forward(self, left: native.Tensor, right: native.Tensor) -> native.Tensor:
+                a, b = ltn.Variable("a", left), ltn.Variable("b", right)
+                pair(a, b)
+                return a.tensor + b.tensor
+
+        # Torch 2.4 rejects zero-sized symbolic inputs even for an exported plain sum.
+        model = PairedSum()
+        assert tuple(model(empty.tensor, empty.tensor).shape) == (0, 1)
+        rows = native.export.Dim("rows")
+        run = native.export.export(
+            model, (y.tensor, y.tensor.clone()),
+            dynamic_shapes=({0: rows}, {0: rows}), strict=False,
+        ).module()
+        for data in (x.tensor, single.tensor, z.tensor):
+            native.testing.assert_close(run(data, data), 2 * data)
+        with np.testing.assert_raises((AssertionError, RuntimeError)):
+            run(single.tensor, y.tensor)
 
 # Diagonal quantification pairs rows and restores the intended variable labels afterwards.
 a = ltn.Variable("a", [[.2], [.5], [.8]])

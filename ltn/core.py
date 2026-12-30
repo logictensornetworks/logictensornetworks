@@ -367,11 +367,13 @@ def diag(*variables: Variable) -> list[Variable]:
 
 def _check_diag_lengths(variables: tuple[Variable, ...]) -> None:
     message = "Diagonal variables must have the same number of individuals."
-    lengths = {var.tensor.shape[0] for var in variables}
-    if len(lengths - {None}) > 1:
+    # torch.export uses symbolic dimensions, which support comparison but not hashing.
+    lengths = [var.tensor.shape[0] for var in variables]
+    known = [size for size in lengths if size is not None]
+    if any(size != known[0] for size in known[1:]):
         counts = ", ".join(f"{var.label}: {var.tensor.shape[0]}" for var in variables)
         raise ValueError(f"{message} Got {counts}.")
-    if None in lengths and len(variables) > 1:
+    if len(known) < len(variables) and len(variables) > 1:
         ops.check_dynamic_diag_lengths([var.tensor for var in variables], message)
 
 
