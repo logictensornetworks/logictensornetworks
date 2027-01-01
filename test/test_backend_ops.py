@@ -212,6 +212,25 @@ for wrapper, formula, truth, expected in (
             np.testing.assert_array_equal(array(right), expected)
             np.testing.assert_array_equal(array(gradient), .5)
             assert empty.tensor.dtype == native.float32
+            nested = mean([empty, empty._copy()], keepdims=keep)
+            mixed = mean([nested, formula(value, [])]).tensor
+            assert mixed.dtype == dtype
+            np.testing.assert_array_equal(array(mixed), expected)
+
+            quantify = wrapper.Wrapper_Quantifier(wrapper.fuzzy_ops.Aggreg_Mean(), "forall")
+            x = ltn.Variable("x", [.3, .7])
+            guard = ltn.core.Formula(tensor([1., 0.]), ["x"])
+            quantified = quantify(x, empty, mask=guard)
+            mixed = mean([quantified, formula(value, [])]).tensor
+            assert mixed.dtype == dtype
+            np.testing.assert_array_equal(array(mixed), expected)
+
+            negate = wrapper.Wrapper_Connective(wrapper.fuzzy_ops.Not_Std())
+            negated = negate(empty)
+            mixed = mean([negated, formula(value, [])]).tensor
+            assert mixed.dtype == dtype
+            target = (float(array(negated.tensor).item()) + truth) / 2
+            np.testing.assert_allclose(array(mixed), target, rtol=1e-3)
 
             if wrapper is ltn:
                 conjunction = ltn.Wrapper_Connective(fuzzy_ops.And_Min())
@@ -220,6 +239,17 @@ for wrapper, formula, truth, expected in (
             connected = conjunction(empty, formula(value, [])).tensor
             assert connected.dtype == dtype
             np.testing.assert_array_equal(array(connected), truth)
+
+if backend == "tensorflow":
+    mean = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
+    @native.function(input_signature=[native.TensorSpec(None)], autograph=False)
+    def combine_unknown(value):
+        dynamic = mean([ltn.core.Formula(value, [])], keepdims=True)
+        fixed = mean([ltn.Proposition(1., False)], keepdims=True)
+        return mean([dynamic, fixed]).tensor, mean([dynamic, mean([], keepdims=True)]).tensor
+    for result in combine_unknown(native.constant(.5)):
+        assert result.shape == ()
+        np.testing.assert_array_equal(array(result), .75)
 
 # A retained singleton must not broadcast against the free variable's axis.
 mean = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
@@ -259,12 +289,18 @@ def custom(values, *, scale):
 custom_agg = ltn.Wrapper_Formula_Aggregator(custom)
 np.testing.assert_array_equal(array(custom_agg([], scale=.5).tensor), 1.)
 
-# Only a collection with no formulas is vacuously true.
+# Maximum represents disjunction. Its empty identity is false, also in log space.
+for wrapper, expected in ((ltn, 0.), (ltn.log, -np.inf)):
+    maximum = wrapper.Wrapper_Formula_Aggregator(wrapper.fuzzy_ops.Aggreg_Max())
+    np.testing.assert_array_equal(array(maximum([]).tensor), expected)
+    np.testing.assert_array_equal(array(maximum([], keepdims=True).tensor), [expected])
+
+# Only a collection of formulas is valid.
 aggregate = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
-for invalid in (None, False, 0, "", b"", "not formulas"):
+for invalid in (None, False, 0, "", b"", "not formulas", {}, {"p": formula}, memoryview(b"")):
     with np.testing.assert_raises(TypeError):
         aggregate(invalid)
-for collection in (set(), iter(())):
+for collection in (set(), frozenset(), iter(())):
     np.testing.assert_array_equal(array(aggregate(collection).tensor), 1.)
 formulas = np.array([ltn.Proposition(v, trainable=False) for v in (.2, .6)], dtype=object)
 np.testing.assert_allclose(array(aggregate(formulas).tensor), .4)

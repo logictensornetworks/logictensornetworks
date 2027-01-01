@@ -75,11 +75,33 @@ def is_trainable(value: Any) -> builtins.bool:
     return isinstance(value, torch.Tensor) and value.requires_grad and value.is_leaf
 
 
+def _fixed_cpu_tensor(value: torch.Tensor) -> builtins.bool:
+    return (
+        value.device.type == "cpu"
+        and not value.requires_grad
+        and not isinstance(value, torch.nn.Parameter)
+    )
+
+
+def align_mask_devices(body: Any, mask: Any) -> tuple[torch.Tensor, torch.Tensor]:
+    """Align a fixed CPU guard with the body or a CPU literal with its guard."""
+    if not isinstance(body, torch.Tensor):
+        body = convert_to_tensor(body)
+    if not isinstance(mask, torch.Tensor):
+        mask = convert_to_tensor(mask)
+    if body.device != mask.device:
+        if _fixed_cpu_tensor(mask):
+            mask = mask.bool().to(device=body.device)
+        elif body.ndim == 0 and _fixed_cpu_tensor(body):
+            body = body.to(device=mask.device)
+    return body, mask
+
+
 def align_scalar_devices(values: Sequence[Any]) -> list[torch.Tensor]:
     """Place fixed CPU scalars with a common non-CPU logical operand.
 
-    Preserve explicit placement for vectors, gradient-bearing tensors, and mixtures
-    of accelerator devices. Their compatibility remains the native operation's decision.
+    Preserve explicit placement for vectors, parameters (even frozen ones),
+    gradient-bearing tensors and mixtures of accelerator devices.
     """
     tensors = [convert_to_tensor(value) for value in values]
     devices = {tensor.device for tensor in tensors if tensor.device.type != "cpu"}
@@ -87,9 +109,7 @@ def align_scalar_devices(values: Sequence[Any]) -> list[torch.Tensor]:
         return tensors
     device = next(iter(devices))
     return [
-        tensor.to(device=device)
-        if tensor.device.type == "cpu" and tensor.ndim == 0 and not tensor.requires_grad
-        else tensor
+        tensor.to(device=device) if tensor.ndim == 0 and _fixed_cpu_tensor(tensor) else tensor
         for tensor in tensors
     ]
 

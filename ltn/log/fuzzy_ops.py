@@ -56,6 +56,8 @@ class Or_LogMeanExp:
 class Aggreg_Max:
     """Existential quantification with the maximum aggregator, in log space."""
 
+    empty_value = -np.inf  # log(0)
+
     def __call__(self, xs, axis=None, keepdims=False):
         return ops.reduce_max(xs, axis=axis, keepdims=keepdims)
 

@@ -191,6 +191,7 @@ class Aggreg_Min:
 
 class Aggreg_Max:
     supports_mask = True
+    empty_value = 0.0  # The maximum over an empty disjunction is false.
 
     @_check_backend
     def __call__(self, xs, axis=None, keepdims=False, *, mask=None):
