@@ -134,6 +134,22 @@ class TestEmptyQuantifierDomains(unittest.TestCase):
                         self.assertEqual(result.shape, ())
                         self.assertEqual(float(result), expected)
 
+    def test_negated_log_quantifier_preserves_dtype_in_graph_mode(self) -> None:
+        mean = ltn.log.Wrapper_Quantifier(ltn.log.fuzzy_ops.Aggreg_Mean(), "forall")
+        negate = ltn.log.Wrapper_Connective(ltn.log.fuzzy_ops.Not_Std(stable=False))
+        x = ltn.Variable("x", [0.0, 1.0])
+
+        @tf.function
+        def evaluate(values: tf.Tensor) -> tf.Tensor:
+            return negate(mean(x, ltn.log.LogFormula(values, ["x"]))).tensor
+
+        for dtype in (tf.float16, tf.float32, tf.float64):
+            for value in (-0.125, -2.0):
+                with self.subTest(dtype=dtype.name, value=value):
+                    result = evaluate(tf.constant([value, value], dtype))
+                    self.assertEqual(result.dtype, dtype)
+                    np.testing.assert_allclose(result, np.log(-np.expm1(value)), rtol=1e-3)
+
     def test_empty_batch_has_finite_zero_gradients(self):
         predicate = ltn.Predicate.MLP([1], hidden_layer_sizes=())
         for semantics, expected in [("forall", 1.0), ("exists", 0.0)]:

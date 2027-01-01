@@ -111,5 +111,6 @@ def log1mexp(x):
     """
     near_zero = x > -np.log(2.0)
     x_near_zero = ops.where(near_zero, x, -1.0)
-    x_far = ops.where(near_zero, -1.0, x)
+    # x goes first in where: in a tf.function, a leading scalar would be cast to float32
+    x_far = ops.where(ops.logical_not(near_zero), x, -1.0)
     return ops.where(near_zero, ops.log(-ops.expm1(x_near_zero)), ops.log1p(-ops.exp(x_far)))
