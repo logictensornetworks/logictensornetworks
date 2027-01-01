@@ -9,6 +9,7 @@ import numpy as np
 import tensorflow as tf
 
 Tensor = tf.Tensor
+float16 = tf.float16
 float32, int32, int64, bool = tf.float32, tf.int32, tf.int64, tf.bool
 newaxis = None
 shape_error = (tf.errors.InvalidArgumentError,)
@@ -178,10 +179,14 @@ def select_classes(values: tf.Tensor, indices: Any, batch_dims: int) -> tf.Tenso
 
     `values` has `batch_dims` axes, then a class axis; `indices` starts with the same axes.
     """
-    indices = tf.cast(indices, tf.float32)
-    n_classes = tf.cast(tf.shape(values)[batch_dims], tf.float32)
-    tf.debugging.assert_equal(indices, tf.round(indices), message="Class indices must be integers.")
-    tf.debugging.assert_greater_equal(indices, 0.0, message="Class indices must be >= 0.")
+    indices = tf.convert_to_tensor(indices)
+    # Check before narrowing: a fractional float64 label can round to an integer in float32.
+    if indices.dtype.is_floating:
+        tf.debugging.assert_equal(
+            indices, tf.round(indices), message="Class indices must be integers."
+        )
+    indices = tf.cast(indices, tf.int64)
+    n_classes = tf.shape(values, out_type=tf.int64)[batch_dims]
+    tf.debugging.assert_non_negative(indices, message="Class indices must be >= 0.")
     tf.debugging.assert_less(indices, n_classes, message="Class indices must be < n_classes.")
-    indices = tf.cast(indices, tf.int32)
     return tf.gather(values, indices, axis=batch_dims, batch_dims=batch_dims)

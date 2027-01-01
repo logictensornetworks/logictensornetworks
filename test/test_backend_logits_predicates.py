@@ -7,6 +7,7 @@ import pathlib
 import subprocess
 import sys
 import unittest
+from collections import UserDict, UserList, deque
 
 import numpy as np
 
@@ -104,6 +105,24 @@ results["no_parameters"] = Softmax.trainable_variables == []
 
 index = ltn.Constant(0, trainable=False)
 
+# A float64 fraction can round to an integer if validation first casts it to float32.
+if ltn.get_backend() == "tensorflow":
+    near_one = tf.constant([.9999999999], dtype=tf.float64)
+    half = tf.constant([-10.], dtype=tf.float16)
+    with tf.GradientTape() as tape:
+        tape.watch(half)
+        negated = Sigmoid.nlog(ltn.core.Term(half, ["x"])).tensor
+    grad = tape.gradient(negated, half)
+else:
+    near_one = torch.tensor([.9999999999], dtype=torch.float64)
+    half = torch.tensor([-10.], dtype=torch.float16, requires_grad=True)
+    negated = Sigmoid.nlog(ltn.core.Term(half, ["x"])).tensor
+    grad, = torch.autograd.grad(negated.sum(), half)
+with np.testing.assert_raises(index_error):
+    Softmax([scores, ltn.core.Term(near_one, [])])
+np.testing.assert_allclose(array(negated), [-np.logaddexp(0., -10.)], rtol=1e-3)
+np.testing.assert_allclose(array(grad), [-1 / (1 + np.exp(10.))], rtol=1e-3)
+
 def check_dominant_logits(nlog_gradient):
     # For a near-certain winner, the alternatives split the gradient in proportion
     # to their exponentials, even if subtracting the winner would erase their gap.
@@ -120,6 +139,20 @@ def check_dominant_logits(nlog_gradient):
     p = 1 / (1 + 2 * np.exp(-8.))
     np.testing.assert_allclose(value, [-np.logaddexp(0., 8. - np.log(2.))] * 2, atol=1e-6)
     np.testing.assert_allclose(grad, [[-p, p / 2, p / 2]] * 2, atol=1e-6)
+
+    # The sum of 65,536 equal alternatives would overflow float16.
+    count = 65536
+    logits = np.zeros((1, count + 1), dtype=np.float16)
+    logits[0, 0] = 20.
+    value, grad = nlog_gradient(logits)
+    p = 1 / (1 + count * np.exp(-20.))
+    np.testing.assert_allclose(value, [-np.logaddexp(0., 20. - np.log(count))], rtol=1e-3)
+    np.testing.assert_allclose(grad[:, 0], [-p], rtol=1e-3)
+
+    # With one unmasked class both the winner and a masked label have zero gradient.
+    value, grad = nlog_gradient(np.array([[2., -np.inf], [-np.inf, 2.]], dtype=np.float32))
+    np.testing.assert_array_equal(value, [-np.inf, 0.])
+    np.testing.assert_array_equal(grad, np.zeros((2, 2)))
 
     value, grad = nlog_gradient(np.array([[2.]], dtype=np.float32))
     np.testing.assert_array_equal(value, [-np.inf])
@@ -185,13 +218,38 @@ class TestLogitsCallArguments(unittest.TestCase):
         formula = ltn.Predicate.Sigmoid()(scores)
         for predicate in (ltn.log.Predicate.Sigmoid(), ltn.log.Predicate.Softmax()):
             for call in (predicate, predicate.log, predicate.nlog):
-                for extra in (index, [index], (index,), formula, {"labels": [index]}):
+                for extra in (
+                    index,
+                    [index],
+                    (index,),
+                    formula,
+                    {"labels": [index]},
+                    {index},
+                    frozenset([index]),
+                    deque([index]),
+                    UserList([index]),
+                    UserDict({"labels": deque([index])}),
+                    {index: 0},
+                ):
                     with self.subTest(call=call, extra=type(extra)):
                         with self.assertRaisesRegex(TypeError, "class_index"):
                             call(scores, extra)
                         with self.assertRaisesRegex(TypeError, "class_index"):
                             call(scores, class_index=extra)
                 self.assertEqual(call([scores, index], training=True).free_vars, ["x", "i"])
+
+    def test_ordinary_model_containers_are_not_consumed(self) -> None:
+        scores = ltn.Variable("x", [[2.0], [-1.0]])
+        predicate = ltn.Predicate.Sigmoid()
+        recursive = []
+        recursive.append(recursive)
+        stream = iter([1, 2])
+        result = predicate(scores, recursive, stream, options=UserDict({"flags": {1, 2}}))
+        np.testing.assert_allclose(result.tensor, predicate(scores).tensor)
+        self.assertEqual(next(stream), 1)
+        recursive.append(scores)
+        with self.assertRaisesRegex(TypeError, "class_index"):
+            predicate(scores, recursive)
 
     def test_weightless_predicates_ignore_model_arguments(self) -> None:
         scores = ltn.Variable("x", [[2.0, -1.0], [-1.0, 0.0]])

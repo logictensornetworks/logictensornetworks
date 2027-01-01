@@ -97,8 +97,8 @@ class Predicate(core.Predicate):
 
 
 def _nlog_sigmoid(logits: Any) -> Any:
-    """log(1 - sigmoid(z)) = log(sigmoid(z)) - z, which stays finite for large z."""
-    return ops.log_sigmoid(logits) - logits
+    """Use log(sigmoid(-z)) to avoid cancellation for large negative logits."""
+    return ops.log_sigmoid(-logits)
 
 
 def _nlog_softmax(logits: Any) -> Any:
@@ -108,6 +108,10 @@ def _nlog_softmax(logits: Any) -> Any:
     sigmoid(logsumexp(other logits) - z_i), even if its own probability
     rounds to one. For the other classes log1p is accurate.
     """
+    # Even centered exponentials can overflow a float16 sum on large class sets.
+    dtype = logits.dtype
+    if dtype == ops.float16:
+        logits = ops.cast(logits, ops.float32)
     log_probs = ops.log_softmax(logits)
     small = ops.logical_not(log_probs > -0.5)
     log_small = ops.where(small, log_probs, -np.inf)
@@ -117,12 +121,15 @@ def _nlog_softmax(logits: Any) -> Any:
     others = ops.where(small, logits, -np.inf)
     shift = ops.stop_gradient(ops.reduce_max(others, axis=-1, keepdims=True))
     has_others = ops.is_finite(shift)
+    # When all alternatives are masked, avoid -inf - (-inf) in the unused branch.
+    shift = ops.where(has_others, shift, 0.0)
     centered = ops.where(has_others, others - shift, 0.0)
     # Subtract the common offset before adding the logsumexp correction.
     gap = (shift - logits) + ops.reduce_logsumexp(centered, axis=-1, keepdims=True)
     # With a single class the complement is zero, independent of the logit.
     log_complement = ops.where(has_others, ops.log_sigmoid(gap), -np.inf)
-    return ops.where(small, ops.log1p(-ops.exp(log_small)), log_complement)
+    result = ops.where(small, ops.log1p(-ops.exp(log_small)), log_complement)
+    return ops.cast(result, dtype)
 
 
 _LOG_ACTIVATIONS: dict[str, tuple[Callable, Callable]] = {

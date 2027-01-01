@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import warnings
+from collections import abc
 from collections.abc import Callable
 from typing import Any
 
@@ -566,11 +567,23 @@ def transpose_free_vars(
 
 def _contains_expression(value: Any) -> bool:
     """Recognize misplaced LTN inputs among ordinary model arguments."""
-    if isinstance(value, dict):
-        return any(_contains_expression(item) for item in value.values())
-    if isinstance(value, (list, tuple)):
-        return any(_contains_expression(item) for item in value)
-    return isinstance(value, Expression)
+    pending = [value]
+    seen = set()
+    while pending:
+        item = pending.pop()
+        if isinstance(item, Expression):
+            return True
+        # Do not consume iterators, inspect tensors or follow cycles in model options.
+        if isinstance(item, (str, bytes, bytearray, memoryview, range)) or id(item) in seen:
+            continue
+        if isinstance(item, abc.Mapping):
+            seen.add(id(item))
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, (abc.Sequence, abc.Set)):
+            seen.add(id(item))
+            pending.extend(item)
+    return False
 
 
 class _LogitsActivation:
@@ -586,7 +599,7 @@ class _LogitsActivation:
 
     def __call__(self, inputs: Term | list[Term], *args: Any, **kwargs: Any) -> Expression:
         # The logits are already computed, so model arguments such as training have no effect.
-        if _contains_expression(args) or _contains_expression(kwargs):
+        if (args and _contains_expression(args)) or (kwargs and _contains_expression(kwargs)):
             raise TypeError("Pass all terms together as P([logits, class_index]).")
         inputs = list(inputs) if isinstance(inputs, (list, tuple)) else [inputs]
         if len(inputs) not in (1, 2):
