@@ -103,6 +103,95 @@ class TestBackendDevices(unittest.TestCase):
             """,
         )
 
+    def test_torch_retained_scalars_follow_formula_devices(self) -> None:
+        self.run_backend(
+            "torch",
+            """
+            import torch
+            import ltn
+            import ltn.log
+            from ltn import fuzzy_ops
+            from ltn.core import transpose_free_vars
+
+            aggregate = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
+            quantify = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), "forall")
+            conjunction = ltn.Wrapper_Connective(fuzzy_ops.And_Prod(stable=False))
+            y = ltn.Variable("y", [.25, .75])
+            scores = Formula(torch.tensor([[.25, .5], [.75, .5]]), ["y", "z"])
+            partial = quantify(y, scores, keepdims=True)
+            selected = transpose_free_vars(partial, ["z"]).take("z", 1)
+            logged = ltn.log.Wrapper_Formula_Aggregator(ltn.log.fuzzy_ops.Aggreg_Mean())
+            log_value = ltn.log.LogFormula(torch.tensor(.5).log(), [])
+            log_mean = logged([log_value], keepdims=True)
+            fixed = aggregate([ltn.Proposition(.5, False)], keepdims=True)
+            devices = ["cpu", "meta"]
+            if torch.backends.mps.is_available():
+                devices.append("mps")
+            if torch.cuda.is_available():
+                devices.append("cuda")
+            for device in devices:
+                values = torch.tensor([.2, .8], device=device, requires_grad=True)
+                remote = Formula(values, ["x"])
+                x = ltn.Variable("x", values.detach())
+                for scalar in (fixed._copy(), selected, log_mean._copy().sat()):
+                    original = scalar.tensor
+                    assert original.shape == (1,)
+                    paired = conjunction(scalar, remote)
+                    assert paired.tensor.shape == (2, 1)
+                    assert paired.tensor.device == values.device
+                    result = aggregate([scalar, quantify(x, paired)]).tensor
+                    gradient, = torch.autograd.grad(result, [values])
+                    assert result.shape == ()
+                    assert result.device == gradient.device == values.device
+                    if device != "meta":
+                        torch.testing.assert_close(result, values.new_tensor(.375))
+                        torch.testing.assert_close(gradient, values.new_tensor([.125, .125]))
+                    masked = quantify(x, remote, mask=scalar).tensor
+                    assert masked.device == values.device and masked.shape == ()
+                    if device != "meta":
+                        torch.testing.assert_close(masked, values.mean())
+                    assert scalar.tensor is original and original.device.type == "cpu"
+            """,
+        )
+
+    def test_torch_fixed_cpu_masks_follow_accelerator_body(self) -> None:
+        self.run_backend(
+            "torch",
+            """
+            import torch
+            import ltn
+            from ltn import fuzzy_ops
+
+            aggregate = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
+            quantify = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), "forall")
+            literal = ltn.Proposition(1., False)
+            devices = ["cpu", "meta"]
+            if torch.backends.mps.is_available():
+                devices.append("mps")
+            if torch.cuda.is_available():
+                devices.append("cuda")
+            for device in devices:
+                values = torch.tensor([.2, .8], device=device, requires_grad=True)
+                x = ltn.Variable("x", values.detach())
+                remote = Formula(values, ["x"])
+                for mask, expected, derivative in (
+                    (literal, .5, [.5, .5]),
+                    (aggregate([literal], keepdims=True), .5, [.5, .5]),
+                    (Formula(torch.tensor([True, False]), ["x"]), .2, [1., 0.]),
+                    (Formula(torch.tensor([0., 1.]), ["x"]), .8, [0., 1.]),
+                ):
+                    original = mask.tensor
+                    result = quantify(x, remote, mask=mask)
+                    gradient, = torch.autograd.grad(result.tensor, [values])
+                    assert result.tensor.shape == ()
+                    assert result.tensor.device == gradient.device == values.device
+                    if device != "meta":
+                        torch.testing.assert_close(result.tensor, values.new_tensor(expected))
+                        torch.testing.assert_close(gradient, values.new_tensor(derivative))
+                    assert mask.tensor is original and original.device.type == "cpu"
+            """,
+        )
+
     def test_torch_parameters_and_vectors_keep_explicit_devices(self) -> None:
         self.run_backend(
             "torch",
@@ -113,10 +202,12 @@ class TestBackendDevices(unittest.TestCase):
 
             remote = Formula(torch.empty(2, device="meta"), ["x"])
             learned = ltn.Proposition(.4, trainable=True)
+            frozen = Formula(torch.nn.Parameter(torch.tensor(.4), requires_grad=False), [])
             vector = Formula(torch.tensor([.2, .8]), ["x"])
             derived = Formula(learned.tensor * 2, [])
             conjunction = ltn.Wrapper_Connective(fuzzy_ops.And_Prod(stable=False))
-            for fixed_device in (learned, vector, derived):
+            transposed = ltn.core.transpose_free_vars(frozen, [])
+            for fixed_device in (learned, frozen, frozen._copy(), transposed, vector, derived):
                 original = fixed_device.tensor
                 try:
                     conjunction(fixed_device, remote)
@@ -127,12 +218,13 @@ class TestBackendDevices(unittest.TestCase):
                 assert fixed_device.tensor is original
                 assert fixed_device.tensor.device.type == "cpu"
             aggregate = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
-            try:
-                aggregate([learned, Formula(torch.empty((), device="meta"), [])])
-            except (RuntimeError, ValueError):
-                pass
-            else:
-                raise AssertionError("A CPU parameter moved during aggregation")
+            for parameter in (learned, frozen):
+                try:
+                    aggregate([parameter, Formula(torch.empty((), device="meta"), [])])
+                except (RuntimeError, ValueError):
+                    pass
+                else:
+                    raise AssertionError("A CPU parameter moved during aggregation")
             # Generic domain stacking also retains strict native placement semantics.
             from ltn import ops
             try:
@@ -168,6 +260,14 @@ class TestBackendDevices(unittest.TestCase):
                     if os.environ["LTN_BACKEND"] == "torch":
                         import torch
                         value = torch.tensor([.2, .7], requires_grad=True)
+                        # Equal axes can skip a transpose, but not array conversion.
+                        source = Formula(np.array([.3, .4], dtype=np.float32), ["x"])
+                        other = Formula(value, ["x"])
+                        product = conjunction(source, other)
+                        torch.testing.assert_close(product.tensor, value * torch.tensor([.3, .4]))
+                        selected = quantify(x, source, mask=other)
+                        torch.testing.assert_close(selected.tensor, torch.tensor(.35))
+                        assert isinstance(source.tensor, np.ndarray)
                         result = evaluate(value)
                         gradient, = torch.autograd.grad(result, [value])
                         result, gradient = result.detach().numpy(), gradient.numpy()
