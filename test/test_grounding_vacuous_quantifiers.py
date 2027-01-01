@@ -58,38 +58,53 @@ def test_unused_named_domain_preserves_product_multiplicity() -> None:
     assert float(grounding.evaluate(rule).tensor) == pytest.approx(float(expected.tensor))
 
 
-def test_omitted_domain_does_not_make_an_unused_binder_vacuously_true() -> None:
+def test_empty_domain_depends_only_on_its_current_members() -> None:
     rule = "forall x: Sample. p"
     grounding = Grounding(fol.parse(rule))
     grounding.propositions["p"] = ltn.Proposition(0.6, False)
     grounding.quantifiers["!"] = ltn.Wrapper_Quantifier(ltn.fuzzy_ops.Aggreg_Prod(), "forall")
-    assert float(grounding.evaluate(rule).tensor) == pytest.approx(0.6)
-    assert float(grounding.evaluate("exists x: Sample. p").tensor) == pytest.approx(0.6)
-    grounding.domains["Sample"].extend([ltn.Constant([a], False) for a in (0.0, 1.0)])
-    assert float(grounding.evaluate(rule).tensor) == pytest.approx(0.36)
-    grounding.domains["Sample"].clear()
-    assert float(grounding.evaluate(rule).tensor) == 1.0
-    assert float(grounding.evaluate("exists x: Sample. p").tensor) == 0.0
-    grounding.domains["Sample"] = []
-    assert float(grounding.evaluate(rule).tensor) == 1.0
-    assert float(grounding.evaluate("exists x: Sample. p").tensor) == 0.0
 
+    def check_empty() -> None:
+        assert float(grounding.evaluate(rule).tensor) == 1.0
+        assert float(grounding.evaluate("exists x: Sample. p").tensor) == 0.0
 
-def test_removing_the_last_individual_makes_a_domain_explicitly_empty() -> None:
-    rule = "forall x: Sample. p"
-    grounding = Grounding(fol.parse(rule))
+    check_empty()
+    grounding.domains["Sample"] = list(grounding.domains["Sample"])
+    check_empty()
     sample = grounding.domains["Sample"]
-    assert float(grounding.evaluate(rule).tensor) == 0.5
-    individual = ltn.Constant([0.0], False)
-    sample.append(individual)
-    assert sample.pop() is individual
-    assert float(grounding.evaluate(rule).tensor) == 1.0
+    sample.extend([ltn.Constant([a], False) for a in (0.0, 1.0)])
+    assert float(grounding.evaluate(rule).tensor) == pytest.approx(0.36)
+    grounding.domains["Sample"] = [x for x in sample if float(x.tensor[0]) > 1.0]
+    check_empty()
+    grounding.domains["Sample"] = sample
+    sample.clear()
+    check_empty()
 
 
 def test_empty_named_domain_uses_quantifier_identity() -> None:
     grounding = Grounding(fol.parse("forall x: Sample. p"), domains={"Sample": []})
     assert float(grounding.evaluate("forall x: Sample. p").tensor) == 1.0
     assert float(grounding.evaluate("exists x: Sample. p").tensor) == 0.0
+
+
+def test_unused_typed_binder_honors_the_default_individual_domain() -> None:
+    problem = tptp.parse("""
+        tff(p_t, type, p: $o).
+        tff(q, axiom, ! [X:$i] : p).
+    """)
+    grounding = Grounding(problem)
+    rule = problem.with_role("axiom")[0].formula
+    grounding.quantifiers["!"] = ltn.Wrapper_Quantifier(ltn.fuzzy_ops.Aggreg_Prod(), "forall")
+    assert float(grounding.evaluate(rule).tensor) == 1.0
+    grounding.constants["a"] = ltn.Constant([0.0], False)
+    grounding.domain.extend(["a", "a"])
+    assert float(grounding.evaluate(rule).tensor) == 0.25
+    grounding.domain.clear()
+    assert float(grounding.evaluate(rule).tensor) == 1.0
+    grounding.domain = []
+    assert float(grounding.evaluate(rule).tensor) == 1.0
+    grounding.domains["$i"] = [ltn.Constant([0.0], False)]
+    assert float(grounding.evaluate(rule).tensor) == 0.5
 
 
 def test_unused_typed_binder_counts_terms_without_running_models() -> None:

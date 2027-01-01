@@ -117,6 +117,11 @@ def is_trainable(value: Any) -> builtins.bool:
     return getattr(value, "trainable", False)
 
 
+def align_mask_devices(body: Any, mask: Any) -> tuple[Any, Any]:
+    """Leave mask placement to TensorFlow."""
+    return body, mask
+
+
 def align_scalar_devices(values: Sequence[Any]) -> list[Any]:
     """Leave logical operand placement to TensorFlow's native device handling."""
     return list(values)

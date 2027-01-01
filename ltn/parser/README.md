@@ -54,11 +54,11 @@ Keywords match whole words, so `android` and `orphan` are predicate names. Each 
 A variable with a named domain contributes one copy of the body per individual,
 even if the variable is absent from the body. For example, with a product quantifier,
 `forall x: Sample. p` evaluates to 0.36 if `Sample` has two individuals and `p` has
-truth 0.6. If you omit `Sample` entirely, an unused binder leaves the body unchanged
-(0.6). If you supply `domains={"Sample": []}` or clear the domain in place with
-`grounding.domains["Sample"].clear()`, `forall` returns 1 and `exists` returns 0
-for an unused variable. A variable that occurs in the body
-requires individuals. Untyped TPTP formulas skip unused binders over the implicit domain.
+truth 0.6. If the domain is empty, `forall` returns 1 and `exists` returns 0 for an
+unused variable. This includes a named domain with no supplied individuals,
+an explicit empty list and a domain emptied in place. A variable that occurs
+in the body requires individuals. Untyped TPTP formulas skip unused binders
+over the implicit domain.
 
 There are no declarations. Domain names come from the quantifiers: pass their individuals with `Grounding(problem, domains={...})`, as lists of `ltn.Constant`s. As in native LTN, a domain only selects the individuals a variable ranges over, and a predicate can be applied to variables of any domain. So labelled subsets of the data can be domains of their own: `forall x: Positive. a(x)` and `forall x: Negative. not a(x)`. Predicates get a default MLP, like in TPTP; replace them in `grounding.predicates`. Queries given as text to `evaluate()` use the same syntax and must use the problem's domains.
 
@@ -153,7 +153,7 @@ Type names select domains, not tensor shapes. Default groundings still use vecto
 
 A domain is built only when a formula quantifies over it. For TensorFlow gradients, call `evaluate(..., tape=tape)` or `sat(tape=tape)` inside an active tape. On PyTorch, omit `tape=` and differentiate the returned native tensor with `.backward()` or `torch.autograd.grad`; reevaluate the formula each training step. `train()` handles this for the selected backend automatically.
 
-With `herbrand_depth > 0`, functions receive only individuals of their argument types, and their outputs extend only the result type's domain. Only the domains needed by a quantified formula and their dependencies are constructed. A used domain with no individuals raises `ValueError` naming the type; a quantifier that doesn't use its variable, such as `! [X: sample] : $true`, needs no domain. After changing domain membership or replacing its objects, call `train()` once without `reuse_graph=True`; assignments to existing trainable tensors remain visible. On PyTorch, use a new optimizer if the trainable parameters change.
+With `herbrand_depth > 0`, functions receive only individuals of their argument types, and their outputs extend only the result type's domain. Only the domains needed by a quantified formula and their dependencies are constructed. A used domain with no individuals raises `ValueError` naming the type; an unused typed variable over an empty domain gives 1 for a universal quantifier and 0 for an existential quantifier. This also applies to the default `$i` domain in TFF. After changing domain membership or replacing its objects, call `train()` once without `reuse_graph=True`; assignments to existing trainable tensors remain visible. On PyTorch, use a new optimizer if the trainable parameters change.
 
 The supported type system includes user types, `$i` individuals, `$o` predicate results, typed constants/functions/predicates, and typed quantifiers. `$iType` and `$oType` are accepted aliases. Untyped symbols and variables receive the standard `$i` defaults. Declarations must precede their use; an earlier default signature cannot be changed by a later incompatible declaration. Type declarations stay available as `problem.with_role("type")` but do not contribute to `sat()`.
 

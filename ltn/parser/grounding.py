@@ -39,30 +39,6 @@ def smooth_equality(alpha: float = 1.0) -> ltn.Predicate:
     )
 
 
-def _track_removal(method: Callable) -> Callable:
-    """Remember when an in-place edit empties a default domain."""
-
-    @functools.wraps(method)
-    def edit(domain: _DefaultDomain, *args: object, **kwargs: object) -> object:
-        result = method(domain, *args, **kwargs)
-        domain.cleared = not domain
-        return result
-
-    return edit
-
-
-class _DefaultDomain(list):
-    """An untouched empty domain is omitted. Removing its last individual makes it explicit."""
-
-    cleared = False
-    clear = _track_removal(list.clear)
-    pop = _track_removal(list.pop)
-    remove = _track_removal(list.remove)
-    __delitem__ = _track_removal(list.__delitem__)
-    __setitem__ = _track_removal(list.__setitem__)
-    __imul__ = _track_removal(list.__imul__)
-
-
 class Grounding:
     """The default grounding of a problem: constants are trainable embeddings, functions and
     predicates are MLPs, propositions are trainable truth values. Variables range over the
@@ -95,7 +71,7 @@ class Grounding:
         names += [f"_individual{i}" for i in range(extra_individuals)]
         self.constants, self.domain, by_value = {}, [], {}
         self.domains: dict[str, list[str | ltn.core.Term]] = {
-            sort: _DefaultDomain() for sort in sorted(problem.types) if sort != "$i"
+            sort: [] for sort in sorted(problem.types) if sort != "$i"
         }
         for name in names:
             value = problem.values.get(name)
@@ -290,15 +266,13 @@ class Grounding:
         individuals: list[ltn.core.Term] | None,
         tape: object | None,
         training: bool,
-    ) -> Callable[..., ltn.Variable | None]:
+    ) -> Callable[..., ltn.Variable]:
         """Build the domain once, inside the current tape, only if a variable needs it."""
 
         build_domain = self._domain_builder(training)
         typed_individuals = {}
 
-        def make_variable(
-            name: str, sort: str = "$i", *, unused: bool = False
-        ) -> ltn.Variable | None:
+        def make_variable(name: str, sort: str = "$i", *, unused: bool = False) -> ltn.Variable:
             nonlocal individuals
             if unused:
                 # A vacuous binder only needs a count. Never run a model to get its features.
@@ -306,12 +280,6 @@ class Grounding:
                     size = len(individuals)
                 else:
                     size = len(build_domain(sort))
-                    domain = self.domains.get(sort)
-                    omitted = domain is None or (
-                        isinstance(domain, _DefaultDomain) and not domain.cleared
-                    )
-                    if not size and omitted:
-                        return None
                 return ltn.Variable(name, ops.zeros((size, 0), dtype=ops.float32))
             if self.problem.typed or self.domains:
                 if sort not in typed_individuals:
@@ -605,9 +573,7 @@ class Grounding:
                         suffix += 1
                         label = f"{base}_{suffix}"
                     labels.add(label)
-                    variable = make_variable(label, sort, unused=name not in free)
-                    if variable is not None:
-                        bound[name] = variable
+                    bound[name] = make_variable(label, sort, unused=name not in free)
             else:
                 bound = {name: make_variable(name) for name in f.vars if name in free}
             body = self._eval(f.body, {**env, **bound}, make_variable, training)

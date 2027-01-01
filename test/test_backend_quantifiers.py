@@ -227,6 +227,12 @@ with np.testing.assert_raises_regex(ValueError, "cached terms"):
     forall(logits,cached_rule)
 
 for pair in (ltn.diag, ltn.diag_lock):
+    # A single pairing may contain distinct variables with the same label.
+    a, b = ltn.Variable("i", [.2, .4]), ltn.Variable("i", [.4, .2])
+    pair(a, b)
+    check_formula(forall([a, b], minimum(score(a), score(b))), .2, [])
+    assert all(v.free_vars == [v.locked_diag_label or v.label] for v in (a, b))
+
     for reverse in (False,True):
         # An unused domain must not depend on which same-named group was listed last.
         left = [ltn.Variable(name, [0.,1.]) for name in ("i","j")]
