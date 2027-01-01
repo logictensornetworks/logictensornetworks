@@ -173,6 +173,21 @@ def masked_aggregate(
     return tf.reshape(result, output_shape)
 
 
+def check_feature_emptiness(u: tf.Tensor, v: tf.Tensor) -> None:
+    """Prevent broadcasting a nonempty feature to zero elements."""
+    message = "Cannot compare empty and nonempty features."
+    left, right = u.shape[1:], v.shape[1:]
+    if left.is_fully_defined() and right.is_fully_defined():
+        if (0 in left) != (0 in right):
+            raise ValueError(message)
+        return
+    tf.debugging.assert_equal(
+        tf.reduce_any(tf.shape(u)[1:] == 0),
+        tf.reduce_any(tf.shape(v)[1:] == 0),
+        message=message,
+    )
+
+
 def select_classes(values: tf.Tensor, indices: Any, batch_dims: int) -> tf.Tensor:
     """values[b..., indices[b..., e...]]: one class per index, without copying the classes.
 

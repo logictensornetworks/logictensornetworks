@@ -1,23 +1,23 @@
+from __future__ import annotations
+
 from typing import Any
 
 import ltn
 from ltn import ops
 
 
-def Pred_equal_strict():
-    """Returns a 2-ary LTN predicate that returns 1.0 if the inputs are equal, 0.0 otherwise."""
-    # The equality is measured on the list of tensors unpacked on dimension 0.
-    # The model will return n truth values, where n is the number of values on dimension 0
-    # (the batch dimension).
-    return ltn.Predicate.Lambda(
-        lambda args: ops.cast(
-            ops.reduce_all(ops.equal(args[0], args[1]), axis=ops.range(1, ops.rank(args[0]))),
-            dtype=ops.float32,
-        )
-    )
+def Pred_equal_strict() -> ltn.Predicate:
+    """Return 1 if all broadcast features match exactly for a pair of individuals, else 0."""
+
+    def compare(args: list[Any]) -> Any:
+        u, v = _align_features(args[0], args[1])
+        matches = ops.equal(u, v)
+        return ops.cast(ops.reduce_all(matches, axis=ops.range(1, ops.rank(matches))), ops.float32)
+
+    return ltn.Predicate.Lambda(compare)
 
 
-def _align_features(x: Any, other: Any) -> Any:
+def _pad_features(x: Any, other: Any) -> Any:
     """Pad after the batch axis so broadcasting never mixes individuals."""
     rank, other_rank = ops.ndim(x), ops.ndim(other)
     if rank is None or other_rank is None:
@@ -31,9 +31,16 @@ def _align_features(x: Any, other: Any) -> Any:
     return x
 
 
+def _align_features(u: Any, v: Any) -> tuple[Any, Any]:
+    """Align the feature ranks without erasing a nonempty feature by broadcasting."""
+    ops.check_feature_emptiness(u, v)
+    return _pad_features(u, v), _pad_features(v, u)
+
+
 def _squared_euclidean_distance(u: Any, v: Any) -> Any:
     """Return one squared distance per pair, reducing over all feature axes."""
-    difference = _align_features(u, v) - _align_features(v, u)
+    u, v = _align_features(u, v)
+    difference = u - v
     return ops.reduce_sum(ops.square(difference), axis=ops.range(1, ops.rank(difference)))
 
 

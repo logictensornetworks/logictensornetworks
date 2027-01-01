@@ -127,10 +127,24 @@ for equality in (ltn.utils.Pred_equal_smooth_exp, ltn.utils.Pred_equal_smooth_in
     np.testing.assert_allclose(array(result), 1., atol=1e-6)
     np.testing.assert_array_equal(array(gradient), [0., 0.])
 
+if backend == "tensorflow":
+    def trace_unknown_rank(model):
+        # Trace on the very first call, without building the model on a sample batch.
+        @native.function(input_signature=[native.TensorSpec(None, native.float32)] * 2)
+        def compare(xs, ys):
+            return model([xs, ys])
+        return compare
+
 # Each pair of matrices has one distance, including pairs with exactly equal entries.
 matrices = np.arange(12, dtype=np.float32).reshape(3, 2, 2) / 8
 targets = np.stack([matrices[0], matrices[1], np.ones((2, 2)), np.zeros((2, 2))])
 right = ltn.Variable("right", targets)
+# When the batch length equals the matrix row count, naive broadcasting mixes individuals.
+matrix = ltn.Variable("matrix", np.zeros((1, 2, 2)))
+vectors = ltn.Variable("vectors", [[0., 0.], [1., 1.]])
+left = ltn.Variable("left", np.empty((2, 0)))
+empty = ltn.Variable("empty", np.empty((3, 0)))
+empty_matrices = ltn.Variable("empty_matrices", np.empty((3, 2, 0)))
 for equality, similarity in (
     (ltn.utils.Pred_equal_smooth_exp, lambda d: np.exp(-2 * d)),
     (ltn.utils.Pred_equal_smooth_inv, lambda d: 1 / (1 + 2 * d)),
@@ -146,10 +160,6 @@ for equality, similarity in (
     np.testing.assert_allclose(value, reference(matrices), atol=1e-6)
     np.testing.assert_allclose(gradient, numerical_gradient(reference, matrices), atol=2e-5)
 
-    # The batch length happens to equal the number of matrix rows. Direct subtraction
-    # would use a different individual's vector for each row.
-    matrix = ltn.Variable("matrix", np.zeros((1, 2, 2)))
-    vectors = ltn.Variable("vectors", [[0., 0.], [1., 1.]])
     expected = similarity(np.array([0., 2.]))
     np.testing.assert_allclose(array(predicate([matrix, vectors]).tensor), expected[None, :])
     np.testing.assert_allclose(array(predicate([vectors, matrix]).tensor), expected[:, None])
@@ -157,20 +167,16 @@ for equality, similarity in (
     # A missing feature must not turn unequal individuals into a perfect match.
     invalid = ltn.Constant([[np.nan, 1.], [2., 3.]], trainable=False)
     assert np.isnan(array(predicate([invalid, matrix]).tensor)).all()
-    # Empty feature vectors still have a known number of pairs and zero distance.
-    left = ltn.Variable("left", np.empty((2, 0)))
-    empty = ltn.Variable("empty", np.empty((3, 0)))
-    np.testing.assert_array_equal(array(predicate([left, empty]).tensor), np.ones((2, 3)))
 
     if backend == "tensorflow":
-        # Trace the already-built model without fixing even the rank of the inputs.
-        @native.function(input_signature=[native.TensorSpec(None, native.float32)] * 2)
-        def compare_unknown_rank(xs, ys):
-            return predicate.model([xs, ys])
-
+        compare_unknown_rank = trace_unknown_rank(equality(alpha=2).model)
         zeros = native.zeros((2, 2))
         np.testing.assert_allclose(compare_unknown_rank(zeros, native.ones_like(zeros)),
                                    similarity(np.full(2, np.sqrt(2.))), atol=1e-6)
+        with np.testing.assert_raises_regex(
+            native.errors.InvalidArgumentError, "empty and nonempty"
+        ):
+            compare_unknown_rank(native.zeros((2, 0)), native.ones((2, 1)))
         batch = native.zeros((2, 2, 2))
         for args in ((batch, vectors.tensor), (vectors.tensor, batch)):
             np.testing.assert_allclose(compare_unknown_rank(*args), expected, atol=1e-6)
@@ -200,6 +206,10 @@ if importlib.util.find_spec("lark"):
     # The parser uses squared distances, so opposite matrices have truth exp(-4).
     rule = "! [X,Y] : (X = Y)"
     grounding = Grounding(tptp.parse(f"fof(t,axiom,{rule})."))
+    if backend == "tensorflow":
+        compare_tptp = trace_unknown_rank(grounding.predicates["="].model)
+        actual = compare_tptp(native.zeros((2, 2, 2)), native.ones((2, 2)))
+        np.testing.assert_allclose(actual, np.full(2, np.exp(-4)), atol=1e-6)
     data = [ltn.Constant(m, False) for m in (np.zeros((2, 2)), np.ones((2, 2)))]
     # Default forall is the stable p-mean error with p=2, with two matches and two mismatches.
     errors = 1 - (1 - f.eps) * np.array([1., np.exp(-4)])
@@ -210,6 +220,26 @@ if importlib.util.find_spec("lark"):
     np.testing.assert_allclose(array(result.tensor), (1 + np.exp(-4)) / 2)
 
 strict = ltn.utils.Pred_equal_strict()
+np.testing.assert_array_equal(array(strict([matrix, vectors]).tensor), [[1., 0.]])
+np.testing.assert_array_equal(array(strict([vectors, matrix]).tensor), [[1.], [0.]])
+near = ltn.Constant([0., 1e-8], trainable=False)
+np.testing.assert_array_equal(array(strict([matrix, near]).tensor), [0.])
+if backend == "tensorflow":
+    compare_strict = trace_unknown_rank(ltn.utils.Pred_equal_strict().model)
+    batch = native.zeros((2, 2, 2))
+    for args in ((batch, vectors.tensor), (vectors.tensor, batch)):
+        np.testing.assert_array_equal(compare_strict(*args), [1., 0.])
+
+for predicate in (strict, ltn.utils.Pred_equal_smooth_exp(), ltn.utils.Pred_equal_smooth_inv()):
+    # Empty features agree with one another, but must not erase a nonempty feature.
+    np.testing.assert_array_equal(array(predicate([left, empty]).tensor), np.ones((2, 3)))
+    np.testing.assert_array_equal(array(predicate([empty_matrices, left]).tensor), np.ones((3, 2)))
+    for value in (1., np.nan):
+        single = ltn.Constant(value, trainable=False)
+        for args in ([left, single], [single, left]):
+            with np.testing.assert_raises_regex(ValueError, "empty and nonempty"):
+                predicate(args)
+
 a = ltn.Variable("a", [[1., 2.], [3., 4.]])
 b = ltn.Variable("b", [[1., 2.], [5., 6.]])
 np.testing.assert_array_equal(array(strict([a, b]).tensor), [[1., 0.], [0., 0.]])
