@@ -5,6 +5,8 @@ from collections import abc
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
+
 from ltn import nn, ops
 
 VarLabel = str
@@ -620,10 +622,14 @@ class Wrapper_Formula_Aggregator:
         if isinstance(wffs, (abc.Mapping, str, bytes, bytearray, memoryview)):
             raise TypeError("Expected a collection of formulas, not a mapping, text or buffer.")
         if not isinstance(wffs, abc.Sequence):
+            # Reject numeric containers before iteration, even if they have no elements.
+            ops.check_tensor_backend(wffs)
+            if ops.is_tensor(wffs) or (isinstance(wffs, np.ndarray) and wffs.dtype != object):
+                raise TypeError("Expected a collection of formulas, not a tensor or numeric array.")
             wffs = list(wffs)
         if len(wffs) == 0:
             value = getattr(self.aggreg_op, "empty_value", self.empty_value)
-            result = self.formula_class(ops.constant(value, dtype=ops.float32), [])
+            result = self.formula_class(ops.cast(value, ops.float32), [])
             result._is_empty_aggregate = True
             if kwargs.get("keepdims", False):
                 result._append_kept_axes(1)
@@ -635,12 +641,26 @@ class Wrapper_Formula_Aggregator:
                     f"The aggregated formulas should be instances of {self.formula_class}. "
                     f"Got an instance of {type(wff)} instead."
                 )
-        # A retained reduction axis is not another formula. Remove it before stacking.
-        wffs = [wff._without_kept_axes() for wff in wffs]
-        for wff in wffs:
             if wff.free_vars:  # list not empty
                 raise ValueError("Some formulas still contain free variables.")
-        tensors = ops.align_scalar_devices(as_tensors(wffs))
+        tensors = ops.align_scalar_devices([wff._without_kept_axes().tensor for wff in wffs])
+        # A retained reduction of a column can still have shape (1,). When stacking
+        # with a scalar, drop its remaining singleton dimensions, not explicit vectors.
+        if any(wff._kept_axes for wff in wffs):
+            ranks = [ops.ndim(t) for t in tensors]
+
+            def squeeze_columns() -> list[Any]:
+                return [
+                    ops.squeeze(t) if wff._kept_axes else t
+                    for wff, t in zip(wffs, tensors, strict=True)
+                ]
+
+            if 0 in ranks:
+                tensors = squeeze_columns()
+            elif None in ranks:
+                # TensorFlow may only know which siblings are scalar at runtime.
+                has_scalar = ops.reduce_any(ops.stack([ops.rank(t) for t in tensors]) == 0)
+                tensors = ops.cond(has_scalar, squeeze_columns, lambda: tensors)
         t_result = self.aggreg_op(ops.stack(tensors), **kwargs)
         result = self.formula_class(t_result, free_vars=[])
         if wffs and wffs[0]._is_empty_aggregate:

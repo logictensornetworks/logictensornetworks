@@ -295,12 +295,28 @@ for wrapper, expected in ((ltn, 0.), (ltn.log, -np.inf)):
     np.testing.assert_array_equal(array(maximum([]).tensor), expected)
     np.testing.assert_array_equal(array(maximum([], keepdims=True).tensor), [expected])
 
+# Smooth maximum and minimum have the same empty identities as their hard counterparts.
+def smooth_empty(alpha):
+    op = ltn.log.fuzzy_ops.Aggreg_LogMeanExp(alpha)
+    return ltn.log.Wrapper_Formula_Aggregator(op)([], keepdims=True).tensor
+
+for alpha, expected in ((1., -np.inf), (-2., 0.)):
+    np.testing.assert_array_equal(array(smooth_empty(alpha)), [expected])
+    np.testing.assert_array_equal(array(smooth_empty(tensor(alpha))), [expected])
+if backend == "tensorflow":
+    traced = native.function(smooth_empty, input_signature=[native.TensorSpec((), native.float32)])
+    np.testing.assert_array_equal(array(traced(tensor(2.))), [-np.inf])
+    np.testing.assert_array_equal(array(traced(tensor(-1.))), [0.])
+
 # Only a collection of formulas is valid.
 aggregate = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
 for invalid in (None, False, 0, "", b"", "not formulas", {}, {"p": formula}, memoryview(b"")):
     with np.testing.assert_raises(TypeError):
         aggregate(invalid)
-for collection in (set(), frozenset(), iter(())):
+for invalid in (tensor([]), tensor([.5]), np.array([]), np.array([.5])):
+    with np.testing.assert_raises(TypeError):
+        aggregate(invalid)
+for collection in (set(), frozenset(), iter(()), range(0), np.array([], dtype=object)):
     np.testing.assert_array_equal(array(aggregate(collection).tensor), 1.)
 formulas = np.array([ltn.Proposition(v, trainable=False) for v in (.2, .6)], dtype=object)
 np.testing.assert_allclose(array(aggregate(formulas).tensor), .4)
