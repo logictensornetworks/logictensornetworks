@@ -11,6 +11,7 @@ import tensorflow as tf
 Tensor = tf.Tensor
 float16 = tf.float16
 float32, int32, int64, bool = tf.float32, tf.int32, tf.int64, tf.bool
+bfloat16 = tf.bfloat16
 newaxis = None
 shape_error = (tf.errors.InvalidArgumentError,)
 
@@ -30,7 +31,6 @@ reduce_all = tf.reduce_all
 reduce_sum = tf.reduce_sum
 reduce_min = tf.reduce_min
 reduce_max = tf.reduce_max
-reduce_mean = tf.reduce_mean
 reduce_prod = tf.reduce_prod
 where = tf.where
 equal = tf.equal
@@ -126,6 +126,17 @@ def to_numpy(value: tf.Tensor | tf.Variable) -> np.ndarray | np.generic:
 def to_scalar(value: Any) -> float:
     """Read an eager scalar value."""
     return float(value)
+
+
+def reduce_mean(
+    input_tensor: Any, axis: Any = None, keepdims: builtins.bool = False, name: str | None = None
+) -> tf.Tensor | tf.RaggedTensor:
+    """Accumulate low-precision means in float32 so even large counts stay finite."""
+    dtype = getattr(input_tensor, "dtype", None)
+    if dtype in (tf.float16, tf.bfloat16):
+        mean = tf.reduce_mean(tf.cast(input_tensor, tf.float32), axis, keepdims, name)
+        return tf.cast(mean, dtype)
+    return tf.reduce_mean(input_tensor, axis, keepdims, name)
 
 
 def check_gradient_context(tape: tf.GradientTape | None) -> None:

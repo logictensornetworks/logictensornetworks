@@ -118,6 +118,36 @@ for operator, truth in (
     np.testing.assert_array_equal(gradient[0], 1. / size)
     np.testing.assert_array_equal(gradient[1], 0.)
 
+# Unmasked means also need a representable divisor, including in log space.
+from ltn.log import fuzzy_ops as log_ops
+for operator, sign in ((f.Aggreg_Mean(), 1), (log_ops.Aggreg_Mean(), -1)):
+    values = np.repeat(np.array([[.5], [1.]], dtype=np.float16), size, axis=1) * sign
+    value, gradient = value_and_gradient(
+        lambda x: operator(x, axis=1, keepdims=True), values, native.float16
+    )
+    assert value.dtype == gradient.dtype == np.float16
+    np.testing.assert_array_equal(value, values[:, :1])
+    np.testing.assert_array_equal(gradient, 1. / size)
+
+for operator in (f.Aggreg_pMean(), f.Aggreg_pMeanError()):
+    actual = operator(np.array([.5, .5], dtype=np.float16))
+    assert actual.dtype == native.float16
+    np.testing.assert_allclose(array(actual), .5, atol=2e-4)
+
+# Convert the gradient to float32 for NumPy, which lacks native bfloat16.
+for guard in (None, tensor([1., 1., 0.])):
+    x = ltn.ops.variable([1., 1., 1.], dtype=native.bfloat16)
+    if backend == "tensorflow":
+        with native.GradientTape() as tape:
+            result = f.Aggreg_pMeanError()(x, mask=guard)
+        grad = tape.gradient(result, x)
+    else:
+        result = f.Aggreg_pMeanError()(x, mask=guard)
+        grad, = native.autograd.grad(result, x)
+    assert result.dtype == grad.dtype == native.bfloat16
+    expected = [1 / 3] * 3 if guard is None else [.5, .5, 0.]
+    np.testing.assert_allclose(array(ltn.ops.cast(grad, native.float32)), expected, atol=.002)
+
 # In float16, eps**2 rounds down to zero and 1-eps rounds up to one.
 for operator, edge in ((f.Aggreg_pMean(), 0.), (f.Aggreg_pMeanError(), 1.)):
     for guard in (None, tensor([1., 1., 0.])):

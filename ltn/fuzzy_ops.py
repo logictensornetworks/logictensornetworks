@@ -163,13 +163,14 @@ def _masked_mean(xs: Any, axis: Any, keepdims: bool, mask: Any) -> tuple[Any, An
     xs = ops.convert_to_tensor(xs)
     mask = _broadcast_mask(xs, mask)
     # Even the count overflows float16 when a guard selects 65,536 entries.
-    half = xs.dtype == ops.float16
+    dtype = xs.dtype
+    half = dtype in (ops.float16, ops.bfloat16)
     if half:
         xs = ops.cast(xs, ops.float32)
     count = ops.reduce_sum(ops.cast(mask, xs.dtype), axis=axis, keepdims=keepdims)
     total = ops.reduce_sum(ops.where(mask, xs, 0.0), axis=axis, keepdims=keepdims)
     mean = ops.divide_no_nan(total, count)
-    return (ops.cast(mean, ops.float16) if half else mean), count
+    return (ops.cast(mean, dtype) if half else mean), count
 
 
 def _masked_power_mean(xs: Any, p: float, axis: Any, keepdims: bool, mask: Any) -> Any:
@@ -189,10 +190,13 @@ def _power_mean(
 ) -> Any:
     # Widen before stabilization and powering. In float16, eps**2 is zero and
     # 1 - eps is one, which can make the gradient of the root infinite.
-    half = getattr(xs, "dtype", None) == ops.float16
+    if not ops.is_tensor(xs):  # Keep TensorFlow ragged tensors intact.
+        xs = ops.convert_to_tensor(xs)
+    dtype = xs.dtype
+    half = dtype in (ops.float16, ops.bfloat16)
     if half:
         xs = ops.cast(xs, ops.float32)
-        if getattr(p, "dtype", None) == ops.float16:
+        if getattr(p, "dtype", None) in (ops.float16, ops.bfloat16):
             p = ops.cast(p, ops.float32)
     if stable:
         xs = not_ones(xs) if error else not_zeros(xs)
@@ -203,7 +207,7 @@ def _power_mean(
     else:
         mean = _masked_power_mean(xs, p, axis, keepdims, mask)
     result = 1.0 - mean if error else mean
-    return ops.cast(result, ops.float16) if half else result
+    return ops.cast(result, dtype) if half else result
 
 
 class Aggreg_Min:
