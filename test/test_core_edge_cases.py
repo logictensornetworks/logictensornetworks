@@ -76,6 +76,100 @@ class TestEmptyQuantifierDomains(unittest.TestCase):
                     self.assertEqual(result.tensor.shape, [])
                     self.assertEqual(float(result.tensor), expected)
 
+    def test_missing_variable_with_dynamic_domain(self) -> None:
+        exists = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), "exists")
+        body = core.Formula(tf.constant([0.1, 0.4, 0.9]), ["x"])
+
+        @tf.function(input_signature=[tf.TensorSpec([None, 2], tf.float32)])
+        def evaluate(values: tf.Tensor) -> tf.Tensor:
+            return exists(ltn.Variable("y", values), body).tensor
+
+        np.testing.assert_array_equal(evaluate(tf.zeros([0, 2])), [0.0, 0.0, 0.0])
+        np.testing.assert_allclose(evaluate(tf.zeros([2, 2])), body.tensor)
+
+    def test_missing_variable_with_unknown_body_rank(self) -> None:
+        product = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Prod(), "forall")
+        y = ltn.Variable("y", [0.0, 1.0])
+
+        @tf.function(input_signature=[tf.TensorSpec(None, tf.float32)])
+        def evaluate(values: tf.Tensor) -> tf.Tensor:
+            return product(y, core.Formula(values, ["x"])).tensor
+
+        for values in ([0.25, 0.75], [[0.25], [0.75]]):
+            np.testing.assert_allclose(evaluate(tf.constant(values)), np.square(values))
+
+    def test_unknown_rank_with_guard_and_missing_variable(self) -> None:
+        y = ltn.Variable("y", [0.0, 1.0])
+        product = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Prod(), "forall")
+
+        @tf.function(input_signature=[tf.TensorSpec(None), tf.TensorSpec(None)])
+        def evaluate(values: tf.Tensor, guard: tf.Tensor) -> tf.Tensor:
+            body = core.Formula(values, ["x"])
+            return product(y, body, mask=core.Formula(guard, ["x"])).tensor
+
+        for shape in ((2,), (2, 1)):
+            values = tf.reshape([0.25, 0.75], shape)
+            result = evaluate(values, tf.constant([1.0, 0.0]))
+            np.testing.assert_array_equal(result, np.reshape([0.0625, 1.0], shape))
+
+    def test_guard_with_more_axes_than_the_body(self) -> None:
+        x = ltn.Variable("x", [0.0, 1.0])
+        mean = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), "forall")
+
+        def evaluate(values: tf.Tensor, guard: tf.Tensor) -> tf.Tensor:
+            return mean(x, core.Formula(values, ["x"]), mask=core.Formula(guard, ["x"])).tensor
+
+        traced = tf.function(evaluate, input_signature=[tf.TensorSpec(None), tf.TensorSpec(None)])
+        for run in (evaluate, traced):
+            values = tf.constant([0.25, 0.75])
+            with tf.GradientTape() as tape:
+                tape.watch(values)
+                result = run(values, tf.constant([[1.0], [0.0]]))
+            np.testing.assert_array_equal(result, [0.25])
+            np.testing.assert_array_equal(tape.gradient(result, values), [1.0, 0.0])
+            columns = tf.constant([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+            np.testing.assert_array_equal(run(values, columns), [0.25, 0.75, 1.0])
+
+        with self.assertRaisesRegex(tf.errors.InvalidArgumentError, "Incompatible shapes"):
+            traced(tf.ones((2, 2)), tf.ones((2, 3)))
+
+    def test_unknown_rank_with_custom_masked_reduction(self) -> None:
+        y = ltn.Variable("y", [0.0, 1.0])
+        mean = ltn.Wrapper_Quantifier(tf.reduce_mean, "forall")
+        guard = core.Formula(tf.constant([1.0, 0.0]), ["x"])
+
+        @tf.function(input_signature=[tf.TensorSpec(None)])
+        def evaluate(values: tf.Tensor) -> tf.Tensor:
+            return mean(y, core.Formula(values, ["x"]), mask=guard, keepdims=True).tensor
+
+        for shape in ((2,), (2, 1)):
+            values = tf.reshape([0.25, 0.75], shape)
+            expected = np.reshape([0.25, 1.0], (2, 1, *shape[1:]))
+            np.testing.assert_array_equal(evaluate(values), expected)
+
+    def test_nested_quantifiers_with_unknown_rank(self) -> None:
+        x = ltn.Variable("x", [0.0, 1.0])
+        y = ltn.Variable("y", [0.0, 1.0])
+        mean = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), "forall")
+        aggregate = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
+
+        @tf.function(input_signature=[tf.TensorSpec(None), tf.TensorSpec(None)])
+        def evaluate(values: tf.Tensor, other: tf.Tensor) -> tuple[tf.Tensor, tf.Tensor]:
+            kept = mean(x, core.Formula(values, ["x", "y"]), keepdims=True)
+            closed = mean(y, kept)
+            mixed = aggregate([core.Formula(other, []), closed], axis=0)
+            return closed.tensor, mixed.tensor
+
+        for shape in ((2, 2), (2, 2, 1)):
+            values = tf.reshape([0.25, 0.5, 0.5, 0.75], shape)
+            result, mixed = evaluate(values, tf.constant(0.75))
+            np.testing.assert_array_equal(result, np.full((1, *shape[2:]), 0.5))
+            self.assertEqual(mixed.shape, ())
+            self.assertEqual(float(mixed), 0.625)
+        # With a matching vector sibling the trailing dimensions must remain intact.
+        _, mixed = evaluate(tf.ones((2, 2, 2, 1)), tf.zeros((2, 1)))
+        np.testing.assert_array_equal(mixed, [[0.5], [0.5]])
+
     def test_partial_and_joint_quantification_with_dynamic_domains(self):
         x = ltn.Variable("x", tf.zeros([0, 1]))
         y = ltn.Variable("y", tf.zeros([3, 1]))

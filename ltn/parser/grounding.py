@@ -143,7 +143,7 @@ class Grounding:
         `problem.functions` for untyped expansion, or a signature for typed expansion."""
         self._check_value_aliases()
         if self.problem.typed or self.domains:
-            return self._domain_builder(training)(sort)
+            return [value() for value in self._domain_builder(training)(sort)]
         if sort != "$i":
             raise ValueError(f"Unknown domain sort {sort}.")
         terms = {}
@@ -170,7 +170,7 @@ class Grounding:
             if sort not in self.problem.types:
                 raise ValueError(f"Unknown domain sort {sort}.")
 
-    def _domain_builder(self, training: bool) -> Callable[[str], list[ltn.core.Term]]:
+    def _domain_builder(self, training: bool) -> Callable[[str], list[Callable[[], ltn.core.Term]]]:
         """Cache each needed type and depth within one evaluation, preserving its gradients."""
         cache = {}
         evaluated = {}
@@ -241,7 +241,7 @@ class Grounding:
             cache[sort, depth] = result
             return result
 
-        return lambda sort: [value() for value in terms(sort, max(0, self.herbrand_depth)).values()]
+        return lambda sort: list(terms(sort, max(0, self.herbrand_depth)).values())
 
     def evaluate(
         self,
@@ -272,14 +272,21 @@ class Grounding:
         build_domain = self._domain_builder(training)
         typed_individuals = {}
 
-        def make_variable(name: str, sort: str = "$i") -> ltn.Variable:
+        def make_variable(name: str, sort: str = "$i", *, unused: bool = False) -> ltn.Variable:
             nonlocal individuals
+            if unused:
+                # A vacuous binder only needs a count. Never run a model to get its features.
+                if sort == "$i" and individuals is not None:
+                    size = len(individuals)
+                else:
+                    size = len(build_domain(sort))
+                return ltn.Variable(name, ops.zeros((size, 0), dtype=ops.float32))
             if self.problem.typed or self.domains:
                 if sort not in typed_individuals:
                     typed_individuals[sort] = (
                         individuals
                         if sort == "$i" and individuals is not None
-                        else build_domain(sort)
+                        else [value() for value in build_domain(sort)]
                     )
                 if not typed_individuals[sort]:
                     raise ValueError(f"Domain {sort} has no individuals for variable {name}.")
@@ -559,8 +566,6 @@ class Grounding:
                 bound = {}
                 labels = {variable.label for variable in env.values()}
                 for name, sort in zip(f.vars, f.sorts, strict=True):
-                    if name not in free:
-                        continue
                     # Source names need not obey internal Variable label restrictions.
                     base = f"_{name}" if name.startswith(("diag", "_flat")) else name
                     label, suffix = base, 0
@@ -568,11 +573,9 @@ class Grounding:
                         suffix += 1
                         label = f"{base}_{suffix}"
                     labels.add(label)
-                    bound[name] = make_variable(label, sort)
+                    bound[name] = make_variable(label, sort, unused=name not in free)
             else:
                 bound = {name: make_variable(name) for name in f.vars if name in free}
             body = self._eval(f.body, {**env, **bound}, make_variable, training)
-            # LTN rejects a quantifier over a variable that the body doesn't use
-            used = [v for v in bound.values() if v.label in body.free_vars]
-            return self.quantifiers[f.kind](used, body) if used else body
+            return self.quantifiers[f.kind](list(bound.values()), body) if bound else body
         raise TypeError(f"Unknown node {f!r}.")
