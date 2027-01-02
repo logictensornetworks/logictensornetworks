@@ -21,8 +21,8 @@ if backend == "tensorflow":
     import tensorflow as native
     tensor = lambda value: native.constant(value, dtype=native.float32)
     array = lambda value: value.numpy()
-    def value_and_gradient(operator, values):
-        x = native.Variable(values, dtype=native.float32)
+    def value_and_gradient(operator, values, dtype=native.float32):
+        x = native.Variable(values, dtype=dtype)
         with native.GradientTape() as tape:
             result = operator(x)
             loss = native.reduce_sum(result)
@@ -32,8 +32,8 @@ else:
     import torch as native
     tensor = lambda value: native.tensor(value, dtype=native.float32)
     array = lambda value: value.detach().cpu().numpy()
-    def value_and_gradient(operator, values):
-        x = native.tensor(values, dtype=native.float32, requires_grad=True)
+    def value_and_gradient(operator, values, dtype=native.float32):
+        x = native.tensor(values, dtype=dtype, requires_grad=True)
         result = operator(x)
         if result.requires_grad:
             result.sum().backward()
@@ -101,6 +101,33 @@ actual = f.Aggreg_Mean()(tensor(values), axis=(0, 1), mask=mask)
 np.testing.assert_allclose(array(actual), values[0].mean(), atol=1e-6)
 actual = f.Aggreg_pMean(p=2)(tensor(values), axis=1, mask=tensor([[1., 0., 1.]]), p=1, stable=False)
 np.testing.assert_allclose(array(actual), values[:, [0, 2]].mean(axis=1), atol=1e-6)
+
+# Neither the sum nor the number of selected entries must overflow float16.
+size = 65536
+for operator, truth in (
+    (f.Aggreg_Mean(), 1.),
+    (f.Aggreg_pMean(stable=False), .5),
+    (f.Aggreg_pMeanError(stable=False), .5),
+):
+    values = np.full((2, size), truth, dtype=np.float16)
+    value, gradient = value_and_gradient(
+        lambda x: operator(x, axis=1, keepdims=True, mask=mask)[:1], values, native.float16
+    )
+    assert value.dtype == gradient.dtype == np.float16
+    np.testing.assert_array_equal(value, [[truth]])
+    np.testing.assert_array_equal(gradient[0], 1. / size)
+    np.testing.assert_array_equal(gradient[1], 0.)
+
+# In float16, eps**2 rounds down to zero and 1-eps rounds up to one.
+for operator, edge in ((f.Aggreg_pMean(), 0.), (f.Aggreg_pMeanError(), 1.)):
+    for guard in (None, tensor([1., 1., 0.])):
+        value, gradient = value_and_gradient(
+            lambda x: operator(x, mask=guard), [edge] * 3, native.float16
+        )
+        expected = [1 / 3] * 3 if guard is None else [.5, .5, 0.]
+        assert value.dtype == gradient.dtype == np.float16
+        np.testing.assert_allclose(value, edge, atol=2e-4)
+        np.testing.assert_allclose(gradient, expected, atol=2e-4)
 
 # Masking must happen before fractional powers too: masked boundaries have infinite derivatives.
 for operator, values in (

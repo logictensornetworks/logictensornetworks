@@ -9,6 +9,7 @@ import numpy as np
 import tensorflow as tf
 
 Tensor = tf.Tensor
+float16 = tf.float16
 float32, int32, int64, bool = tf.float32, tf.int32, tf.int64, tf.bool
 newaxis = None
 shape_error = (tf.errors.InvalidArgumentError,)
