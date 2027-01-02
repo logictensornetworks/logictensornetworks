@@ -297,6 +297,30 @@ _, gradient = value_and_gradient(
 )
 np.testing.assert_array_equal(gradient, [[2., 2.], [0., 0.]])
 
+# The number of vectors need not match the number of matrix rows.
+three = ltn.Variable("three", [[1., 2.], [3., 4.], [5., 6.]])
+sums = array(m.tensor)[:, None] + array(three.tensor)[None, :, None, :]
+np.testing.assert_array_equal(array(add([m, three]).tensor), sums)
+np.testing.assert_array_equal(array(add([three, m]).tensor), sums.swapaxes(0, 1))
+
+# Broadcasting width one to width zero would silently discard the values.
+singletons = ltn.Variable("singletons", [[1.], [2.]])
+for args in ([left, singletons], [singletons, left]):
+    with np.testing.assert_raises_regex(ValueError, "empty and nonempty"):
+        add(args)
+assert tuple(add([left, empty]).tensor.shape) == (2, 3, 0)
+assert tuple(add([empty_matrices, left]).tensor.shape) == (3, 2, 2, 0)
+
+if backend == "tensorflow":
+    @native.function(input_signature=[native.TensorSpec(None, native.float32)] * 2)
+    def add_domains(xs, ys):
+        return add([ltn.Variable("x", xs), ltn.Variable("y", ys)]).tensor
+
+    np.testing.assert_array_equal(add_domains(m.tensor, three.tensor), sums)
+    assert tuple(add_domains(left.tensor, empty.tensor).shape) == (2, 3, 0)
+    with np.testing.assert_raises_regex(native.errors.InvalidArgumentError, "empty and nonempty"):
+        add_domains(left.tensor, singletons.tensor)
+
 print("fuzzy operators, masked derivatives and utility equalities passed:", backend)
 """
 

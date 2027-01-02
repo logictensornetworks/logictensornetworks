@@ -384,7 +384,7 @@ def argmax(value: Any, axis: int) -> torch.Tensor:
 def check_feature_emptiness(u: torch.Tensor, v: torch.Tensor) -> None:
     """Prevent broadcasting a nonempty feature to zero elements."""
     if (0 in u.shape[1:]) != (0 in v.shape[1:]):
-        raise ValueError("Cannot compare empty and nonempty features.")
+        raise ValueError("Cannot broadcast empty and nonempty features together.")
 
 
 def select_classes(values: Any, indices: Any, batch_dims: int) -> torch.Tensor:
