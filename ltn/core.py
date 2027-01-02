@@ -503,6 +503,37 @@ class Wrapper_Connective:
         return result
 
 
+def _broadcast_masked_values(
+    body: Any, mask: Any, body_vars: int, mask_vars: int
+) -> tuple[Any, Any]:
+    """Keep the shared variable axes first and broadcast trailing dimensions independently."""
+    # The body already starts with the mask's variables. Insert singleton axes after
+    # those variables, so a column mask [x, 1] cannot turn a vector [x] into [x, x].
+    body_rank, mask_rank = ops.ndim(body), ops.ndim(mask)
+    if body_vars == mask_vars and body_rank is not None and body_rank == mask_rank:
+        shape = getattr(body, "shape", None)
+        if shape is not None and None not in shape and shape == mask.shape:
+            return body, mask
+    if body_rank is None or mask_rank is None:
+        target = ops.maximum(ops.rank(body), ops.rank(mask) + body_vars - mask_vars)
+
+        def pad(value: Any, start: int) -> Any:
+            shape = ops.shape(value)
+            ones = ops.ones([target - ops.rank(value)], dtype=ops.int32)
+            return ops.reshape(value, ops.concat([shape[:start], ones, shape[start:]], axis=0))
+
+        body, mask = pad(body, body_vars), pad(mask, mask_vars)
+    else:
+        target = max(body_rank, mask_rank + body_vars - mask_vars)
+        for _ in range(target - body_rank):
+            body = ops.expand_dims(body, axis=body_vars)
+        for _ in range(target - mask_rank):
+            mask = ops.expand_dims(mask, axis=mask_vars)
+    mask = ops.logical_and(ops.ones_like(body, dtype=ops.bool), mask)
+    # Custom reducers need both tensors expanded to the same shape.
+    return ops.broadcast_to(body, ops.shape(mask)), mask
+
+
 class Wrapper_Quantifier:
     formula_class = Formula
     # truth value of a quantifier over an empty domain
@@ -611,16 +642,9 @@ class Wrapper_Quantifier:
             if missing:
                 _, dense_mask = ops.align_mask_devices(wff.tensor, dense_mask)
             dense_mask = ops.cast(dense_mask, ops.bool)
-            body_rank, mask_rank = ops.ndim(wff.tensor), ops.ndim(dense_mask)
-            if body_rank is None or mask_rank is None:
-                extra = ops.rank(wff.tensor) - ops.rank(dense_mask)
-                padding = ops.ones([extra], dtype=ops.int32)
-                shape = ops.concat([ops.shape(dense_mask), padding], axis=0)
-                dense_mask = ops.reshape(dense_mask, shape)
-            else:
-                for _ in range(body_rank - mask_rank):
-                    dense_mask = ops.expand_dims(dense_mask, axis=-1)
-            dense_mask = ops.logical_and(ops.ones_like(wff.tensor, dtype=ops.bool), dense_mask)
+            wff.tensor, dense_mask = _broadcast_masked_values(
+                wff.tensor, dense_mask, len(wff.free_vars), len(mask.free_vars)
+            )
             if getattr(self.aggreg_op, "supports_mask", False):
                 t_result = self.aggreg_op(wff.tensor, axis=aggreg_axes, mask=dense_mask, **kwargs)
             else:

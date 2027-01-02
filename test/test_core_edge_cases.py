@@ -112,6 +112,27 @@ class TestEmptyQuantifierDomains(unittest.TestCase):
             result = evaluate(values, tf.constant([1.0, 0.0]))
             np.testing.assert_array_equal(result, np.reshape([0.0625, 1.0], shape))
 
+    def test_guard_with_more_axes_than_the_body(self) -> None:
+        x = ltn.Variable("x", [0.0, 1.0])
+        mean = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), "forall")
+
+        def evaluate(values: tf.Tensor, guard: tf.Tensor) -> tf.Tensor:
+            return mean(x, core.Formula(values, ["x"]), mask=core.Formula(guard, ["x"])).tensor
+
+        traced = tf.function(evaluate, input_signature=[tf.TensorSpec(None), tf.TensorSpec(None)])
+        for run in (evaluate, traced):
+            values = tf.constant([0.25, 0.75])
+            with tf.GradientTape() as tape:
+                tape.watch(values)
+                result = run(values, tf.constant([[1.0], [0.0]]))
+            np.testing.assert_array_equal(result, [0.25])
+            np.testing.assert_array_equal(tape.gradient(result, values), [1.0, 0.0])
+            columns = tf.constant([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+            np.testing.assert_array_equal(run(values, columns), [0.25, 0.75, 1.0])
+
+        with self.assertRaisesRegex(tf.errors.InvalidArgumentError, "Incompatible shapes"):
+            traced(tf.ones((2, 2)), tf.ones((2, 3)))
+
     def test_unknown_rank_with_custom_masked_reduction(self) -> None:
         y = ltn.Variable("y", [0.0, 1.0])
         mean = ltn.Wrapper_Quantifier(tf.reduce_mean, "forall")

@@ -116,6 +116,20 @@ check_formula(product((y, z), body, keepdims=True), np.array([.2, .5])[:, None, 
 guard = Formula(tensor([1., 0.]), ["x"])
 check_formula(product(y, body, mask=guard), [.2**3, 1.], ["x"])
 check_formula(body, [.2, .5], ["x"])
+
+# Each column selects rows of x independently, even when y appears only in the body.
+columns = Formula(tensor([[1., 0., 1.], [0., 1., 1.]]), ["x"])
+for operator in (f.Aggreg_Mean(), custom_mean):
+    mean = ltn.Wrapper_Quantifier(operator, "forall")
+    def select(data):
+        answer = mean(x, Formula(data, ["x", "y"]), mask=columns)
+        assert answer.free_vars == ["y"] and tuple(answer.tensor.shape) == (3, 3)
+        return answer.tensor
+    data = values[:, :, 0]
+    actual, gradient = value_and_gradient(select, data)
+    np.testing.assert_allclose(actual, np.stack([data[0], data[1], data.mean(0)], axis=1))
+    np.testing.assert_array_equal(gradient, np.full_like(data, 1.5))
+
 if backend == "torch":
     # Expanded views let us check a domain length that float32 cannot represent exactly.
     size = 2**24 + 1
