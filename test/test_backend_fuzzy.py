@@ -183,6 +183,26 @@ for equality, similarity in (
 
 if backend == "tensorflow":
     equal = ltn.utils.Pred_equal_smooth_exp()
+    # Exercise broadcasting, flattening and restoring free axes with no known rank.
+    @native.function(input_signature=[native.TensorSpec(None, native.float32)] * 2)
+    def compare_domains(xs, ys):
+        return equal([ltn.Variable("x", xs), ltn.Variable("y", ys)]).tensor
+
+    xs = native.ones((2, 2, 2))
+    with native.GradientTape() as tape:
+        tape.watch(xs)
+        actual = compare_domains(xs, native.zeros((3, 2)))
+    np.testing.assert_allclose(actual, np.full((2, 3), np.exp(-2)), atol=1e-6)
+    np.testing.assert_allclose(tape.gradient(actual, xs), np.full((2, 2, 2), -3*np.exp(-2)/2))
+    np.testing.assert_allclose(compare_domains([0., 1.], [1.]), [[np.exp(-1)], [1.]])
+    np.testing.assert_array_equal(compare_domains(left.tensor, empty.tensor), np.ones((2, 3)))
+
+    @native.function(input_signature=[native.TensorSpec(None, native.float32)])
+    def compare_constant(xs):
+        return equal([ltn.Constant(xs, trainable=False), matrix]).tensor
+
+    np.testing.assert_allclose(compare_constant(1.), [np.exp(-2)], atol=1e-6)
+
     @native.function(input_signature=[native.TensorSpec([None, None, None], native.float32)] * 2)
     def compare_dynamic(xs, ys):
         return equal([ltn.Variable("x", xs), ltn.Variable("y", ys)]).tensor
@@ -200,6 +220,26 @@ if backend == "tensorflow":
         actual = compare_variable(xs)
     np.testing.assert_allclose(actual, np.full((2, 1), np.exp(-2)), atol=1e-6)
     np.testing.assert_allclose(tape.gradient(actual, xs), np.full((2, 2, 2), -np.exp(-2)/2))
+else:
+    class CompareDomains(native.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.equal = ltn.utils.Pred_equal_smooth_exp()
+            self.features = ltn.Function.Lambda(lambda t: t)
+
+        def forward(self, xs, ys):
+            left = self.features(ltn.Variable("x", xs))
+            return self.equal([left, ltn.Variable("y", ys)]).tensor
+
+    # Both domains and the feature width must remain symbolic after export.
+    rows, cols, width = (native.export.Dim(name) for name in ("rows", "cols", "width"))
+    for strict_export in (False, True):
+        compare = native.export.export(
+            CompareDomains(), (native.zeros(3, 2, 4), native.ones(5, 2, 4)),
+            dynamic_shapes=({0: rows, 2: width}, {0: cols, 2: width}), strict=strict_export,
+        ).module()
+        actual = compare(native.zeros(4, 2, 3), native.ones(2, 2, 3))
+        np.testing.assert_allclose(array(actual), np.full((4, 2), np.exp(-np.sqrt(6))), atol=1e-6)
 
 if importlib.util.find_spec("lark"):
     from ltn.parser import Grounding, tptp

@@ -109,7 +109,16 @@ def variable(
 
 def ndim(value: Any) -> int | None:
     """Return the statically known tensor rank."""
+    if isinstance(value, tf.Variable):
+        return value.shape.rank  # Converting a variable adds a graph read just to get its rank.
     return tf.convert_to_tensor(value).shape.rank
+
+
+def ensure_dynamic_features(value: tf.Tensor, n_free: int) -> tf.Tensor:
+    """Give scalar individuals one feature axis when the input rank is unknown."""
+    if n_free:
+        tf.debugging.assert_rank_at_least(value, 1, message="LTN Variables need a domain axis.")
+    return tf.cond(tf.rank(value) == n_free, lambda: tf.expand_dims(value, -1), lambda: value)
 
 
 def is_trainable(value: Any) -> builtins.bool:

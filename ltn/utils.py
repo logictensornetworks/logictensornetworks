@@ -6,13 +6,19 @@ import ltn
 from ltn import ops
 
 
+def _feature_axes(x: Any) -> Any:
+    # A tensor of axes would require reading data while exporting a Torch graph.
+    rank = ops.ndim(x)
+    return tuple(range(1, rank)) if rank is not None else ops.range(1, ops.rank(x))
+
+
 def Pred_equal_strict() -> ltn.Predicate:
     """Return 1 if all broadcast features match exactly for a pair of individuals, else 0."""
 
     def compare(args: list[Any]) -> Any:
         u, v = _align_features(args[0], args[1])
         matches = ops.equal(u, v)
-        return ops.cast(ops.reduce_all(matches, axis=ops.range(1, ops.rank(matches))), ops.float32)
+        return ops.cast(ops.reduce_all(matches, axis=_feature_axes(matches)), ops.float32)
 
     return ltn.Predicate.Lambda(compare)
 
@@ -41,7 +47,7 @@ def _squared_euclidean_distance(u: Any, v: Any) -> Any:
     """Return one squared distance per pair, reducing over all feature axes."""
     u, v = _align_features(u, v)
     difference = u - v
-    return ops.reduce_sum(ops.square(difference), axis=ops.range(1, ops.rank(difference)))
+    return ops.reduce_sum(ops.square(difference), axis=_feature_axes(difference))
 
 
 def _euclidean_distance(u: Any, v: Any) -> Any:
