@@ -114,6 +114,12 @@ class LambdaModel(nn.Module):
         return self.operator(inputs)
 
 
+def check_class_index_source(valid: Any) -> None:
+    """Reject labels that lost their original type or precision in float32."""
+    if not valid:
+        raise ValueError("Class indices must be finite integers.")
+
+
 class FromLogitsModel(nn.Module):
     """Apply an activation to the logits of a model, optionally selecting one class each."""
 
@@ -139,7 +145,13 @@ class FromLogitsModel(nn.Module):
         **kwargs: Any,
     ) -> torch.Tensor:
         if self.with_class_indexing:
-            indices = inputs[-1]
+            from ltn.nn import class_index
+
+            indices = class_index(inputs)
+            if not isinstance(indices, torch.Tensor):
+                raise ValueError("Class indices must be an integer-valued tensor.")
+            if indices.ndim != 2 or indices.shape[-1] == 0:
+                raise ValueError("Class indices must contain at least one index per individual.")
             if indices.is_complex() or indices.dtype == torch.bool:
                 raise ValueError("Class indices must be finite integers.")
             if indices.is_floating_point() and torch.any(
