@@ -94,6 +94,12 @@ native implementation. The weightless `Predicate.Sigmoid` and `Predicate.Softmax
 of logits from either framework. Custom callables must use operations from that same framework.
 `trainable_variables` contains native variables or parameters for its optimizer.
 
+On PyTorch, place model parameters and domain tensors on the same device. LTN
+copies fixed CPU scalar truths (including reductions with `keepdims=True`) and
+fixed CPU quantifier masks to the formula’s accelerator, leaving the originals
+unchanged. Other CPU vectors, tensors requiring gradients and frozen
+`torch.nn.Parameter` objects keep their explicit placement.
+
 Existing TensorFlow programs continue to use `tf.GradientTape` and Keras
 optimizers. Build variables from trainable constants inside the tape, as in the
 [tutorials](../tutorials/README.md). PyTorch programs use `.backward()` or

@@ -32,6 +32,7 @@ reduce_max = tf.reduce_max
 reduce_mean = tf.reduce_mean
 reduce_prod = tf.reduce_prod
 where = tf.where
+cond = tf.cond
 equal = tf.equal
 less_equal = tf.less_equal
 minimum = tf.minimum
@@ -115,6 +116,16 @@ def ndim(value: Any) -> int | None:
 def is_trainable(value: Any) -> builtins.bool:
     """Whether a native value is marked trainable."""
     return getattr(value, "trainable", False)
+
+
+def align_mask_devices(body: Any, mask: Any) -> tuple[Any, Any]:
+    """Leave mask placement to TensorFlow."""
+    return body, mask
+
+
+def align_scalar_devices(values: Sequence[Any]) -> list[Any]:
+    """Leave logical operand placement to TensorFlow's native device handling."""
+    return list(values)
 
 
 def to_numpy(value: tf.Tensor | tf.Variable) -> np.ndarray | np.generic:
