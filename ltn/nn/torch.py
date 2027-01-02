@@ -138,6 +138,14 @@ class FromLogitsModel(nn.Module):
         training: bool | None = None,
         **kwargs: Any,
     ) -> torch.Tensor:
+        if self.with_class_indexing:
+            indices = inputs[-1]
+            if indices.is_complex() or indices.dtype == torch.bool:
+                raise ValueError("Class indices must be finite integers.")
+            if indices.is_floating_point() and torch.any(
+                ~torch.isfinite(indices) | (indices != torch.round(indices))
+            ):
+                raise ValueError("Class indices must be finite integers.")
         logits_inputs = inputs[:-1] if self.with_class_indexing else inputs
         # like other models: a list only for several inputs
         if isinstance(logits_inputs, (list, tuple)) and len(logits_inputs) == 1:

@@ -171,6 +171,12 @@ class _Model:
         self.with_feature_dims: bool = with_feature_dims
 
     def __call__(self, inputs: Term | list[Term], *args: Any, **kwargs: Any) -> Expression:
+        if (
+            isinstance(self.model, nn.FromLogitsModel)
+            and self.model.with_class_indexing
+            and (not isinstance(inputs, (list, tuple)) or len(inputs) < 2)
+        ):
+            raise ValueError("Missing class index. Call the predicate as P([x, class_index]).")
         if not isinstance(inputs, (list, tuple)):
             inputs = [inputs]
             flat_inputs = _flatten_free_dims(inputs)
@@ -270,7 +276,8 @@ class Predicate(_Model):
 
         A classifier of individuals `x` into n classes usually outputs n logits. With class
         indexing, the predicate is called as `P([x, class_index])` and returns the truth degree of
-        that class. Without it (sigmoid only), it is called as `P(x)` and the model outputs one
+        that class. The last term supplies finite integer indices, one per class axis.
+        Without indexing (sigmoid only), it is called as `P(x)` and the model outputs one
         logit per individual.
 
         Args:

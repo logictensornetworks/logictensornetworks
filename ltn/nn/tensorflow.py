@@ -89,7 +89,8 @@ class FromLogitsModel(tf.keras.Model):
     ) -> None:
         # Explicit names avoid the leading underscores Keras 3 derives from
         # private class names, which are invalid root scopes in tf.function.
-        super().__init__(name=name)
+        # Keras must not round a fractional label to an integer before validation.
+        super().__init__(name=name, autocast=not with_class_indexing)
         self.logits_model = logits_model
         self.activation = activation
         self.with_class_indexing = with_class_indexing
@@ -109,6 +110,15 @@ class FromLogitsModel(tf.keras.Model):
         return super().__call__(inputs, _ltn_args=args, _ltn_kwargs=kwargs, **context_kwargs)
 
     def call(self, inputs, _ltn_args=(), _ltn_kwargs=None, training=None):
+        if self.with_class_indexing:
+            indices = inputs[-1]
+            if indices.dtype.is_floating:
+                message = "Class indices must be finite integers."
+                indices = tf.debugging.assert_all_finite(indices, message)
+                tf.debugging.assert_equal(indices, tf.round(indices), message=message)
+            elif not indices.dtype.is_integer:
+                raise ValueError("Class indices must be finite integers.")
+            indices = tf.cast(indices, tf.int64)
         logits_inputs = inputs[:-1] if self.with_class_indexing else inputs
         # like other Keras models: a list only for several inputs
         if isinstance(logits_inputs, (list, tuple)) and len(logits_inputs) == 1:
@@ -119,7 +129,10 @@ class FromLogitsModel(tf.keras.Model):
         logits = self.logits_model(logits_inputs, *_ltn_args, **model_kwargs)
         truth_degrees = self.activation(logits)
         if self.with_class_indexing:
-            indices = tf.cast(inputs[-1], tf.int32)
+            # gather_nd alone can return zeros for out-of-bounds indices on a GPU.
+            limits = tf.shape(truth_degrees, out_type=tf.int64)[1 : 1 + tf.shape(indices)[-1]]
+            tf.debugging.assert_non_negative(indices, message="Class indices must be nonnegative.")
+            tf.debugging.assert_less(indices, limits, message="Class indices out of bounds.")
             return tf.gather_nd(truth_degrees, indices, batch_dims=1)
         return truth_degrees
 

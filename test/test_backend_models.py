@@ -283,3 +283,48 @@ class TestBackendModels(unittest.TestCase):
                 optimizer.step()
                 assert a.tensor.item() == 1.0 and b.tensor.item() == 0.0, (a.tensor, b.tensor)
         """)
+
+
+class TestIndexedFromLogits(unittest.TestCase):
+    def test_missing_index_before_model_call(self) -> None:
+        import ltn
+
+        def unexpected_call(inputs: object) -> None:
+            self.fail("Missing class indices must be caught before running the logits model.")
+
+        x = ltn.Variable("x", [[0.2, 0.8]])
+        for activation in ("sigmoid", "softmax"):
+            predicate = ltn.log.Predicate.FromLogits(unexpected_call, activation)
+            for call in (predicate, predicate.log, predicate.nlog):
+                for inputs in (x, [x], (x,), []):
+                    with self.assertRaisesRegex(ValueError, "Missing class index.*class_index"):
+                        call(inputs)
+
+    def test_labels_are_checked_before_casting(self) -> None:
+        import numpy as np
+
+        import ltn
+
+        x = ltn.Variable("x", [[0.2, 0.8]])
+        predicate = ltn.log.Predicate.FromLogits(lambda values: values, "softmax")
+        predicate([x, ltn.Constant(0, False)])
+        for value in (0.5, 1 + 1e-10, np.nan, np.inf, -np.inf, -1, 2, 2**32):
+            label = ltn.core.Term(ltn.ops.constant(np.array([value], dtype=np.float64)), [])
+            for call in (predicate, predicate.log, predicate.nlog):
+                with (
+                    self.subTest(value=value, call=call),
+                    self.assertRaisesRegex((ValueError, *ltn.ops.shape_error), "Class indices"),
+                ):
+                    call([x, label])
+
+    def test_multiple_inputs_and_index_tuple(self) -> None:
+        import numpy as np
+
+        import ltn
+
+        x = ltn.Variable("x", [[1.0, 0.0], [1.0, 1.0]])
+        y = ltn.Constant([2.0, 3.0], False)
+        predicate = ltn.Predicate.FromLogits(lambda args: ltn.ops.stack(args, axis=1), "sigmoid")
+        result = predicate((x, y, ltn.Constant([0, 1], False)))
+        self.assertEqual(result.free_vars, ["x"])
+        np.testing.assert_allclose(result.tensor, [0.5, 1 / (1 + np.exp(-1.0))], atol=1e-6)
