@@ -18,6 +18,8 @@ shape_error = (RuntimeError, IndexError)
 
 def check_tensor_backend(value: Any) -> None:
     """Reject foreign tensors rather than silently detaching them through NumPy."""
+    if isinstance(value, torch.Tensor) or type(value) in (float, int, builtins.bool):
+        return
     if any(cls.__module__.startswith(("tensorflow.", "keras.")) for cls in type(value).__mro__):
         raise TypeError("A TensorFlow tensor cannot be used with the PyTorch LTN backend.")
     if isinstance(value, (list, tuple)):
@@ -106,8 +108,9 @@ rank = ndim
 
 def _shape(dimensions: Sequence[int] | torch.Tensor) -> tuple[int, ...]:
     if isinstance(dimensions, torch.Tensor):
-        dimensions = dimensions.tolist()
-    return tuple(int(d) for d in dimensions)
+        return tuple(int(d) for d in dimensions.tolist())
+    # int() would specialize symbolic dimensions to the export example's size.
+    return tuple(dimensions)
 
 
 def reshape(value: Any, shape: Sequence[int] | torch.Tensor) -> torch.Tensor:
@@ -164,9 +167,9 @@ def _axes(value: torch.Tensor, axis: int | Sequence[int] | torch.Tensor | None) 
         if axis.ndim > 1:
             raise ValueError("Reduction axes must be a scalar or a vector.")
         axis = axis.tolist()
-    try:
+    if isinstance(axis, (int, np.integer)) or getattr(axis, "ndim", None) == 0:
         axes = (operator.index(axis),)
-    except TypeError:
+    else:
         axes = tuple(operator.index(a) for a in axis)
     if any(a < -value.ndim or a >= value.ndim for a in axes):
         raise ValueError(f"Axis {axes} is outside a tensor of rank {value.ndim}.")
@@ -376,6 +379,12 @@ def log_softmax(value: Any) -> torch.Tensor:
 def argmax(value: Any, axis: int) -> torch.Tensor:
     """Index of the largest value along one dimension."""
     return torch.argmax(convert_to_tensor(value), dim=axis)
+
+
+def check_feature_emptiness(u: torch.Tensor, v: torch.Tensor) -> None:
+    """Prevent broadcasting a nonempty feature to zero elements."""
+    if (0 in u.shape[1:]) != (0 in v.shape[1:]):
+        raise ValueError("Cannot broadcast empty and nonempty features together.")
 
 
 def select_classes(values: Any, indices: Any, batch_dims: int) -> torch.Tensor:

@@ -8,6 +8,7 @@ import sys
 import unittest
 
 PROGRAM = r"""
+import importlib.util
 import os
 import warnings
 import numpy as np
@@ -125,7 +126,160 @@ for equality in (ltn.utils.Pred_equal_smooth_exp, ltn.utils.Pred_equal_smooth_in
         gradient, = native.autograd.grad(result, point.tensor)
     np.testing.assert_allclose(array(result), 1., atol=1e-6)
     np.testing.assert_array_equal(array(gradient), [0., 0.])
+
+if backend == "tensorflow":
+    def trace_unknown_rank(model):
+        # Trace on the very first call, without building the model on a sample batch.
+        @native.function(input_signature=[native.TensorSpec(None, native.float32)] * 2)
+        def compare(xs, ys):
+            return model([xs, ys])
+        return compare
+
+# Each pair of matrices has one distance, including pairs with exactly equal entries.
+matrices = np.arange(12, dtype=np.float32).reshape(3, 2, 2) / 8
+targets = np.stack([matrices[0], matrices[1], np.ones((2, 2)), np.zeros((2, 2))])
+right = ltn.Variable("right", targets)
+# When the batch length equals the matrix row count, naive broadcasting mixes individuals.
+matrix = ltn.Variable("matrix", np.zeros((1, 2, 2)))
+vectors = ltn.Variable("vectors", [[0., 0.], [1., 1.]])
+left = ltn.Variable("left", np.empty((2, 0)))
+empty = ltn.Variable("empty", np.empty((3, 0)))
+empty_matrices = ltn.Variable("empty_matrices", np.empty((3, 2, 0)))
+for equality, similarity in (
+    (ltn.utils.Pred_equal_smooth_exp, lambda d: np.exp(-2 * d)),
+    (ltn.utils.Pred_equal_smooth_inv, lambda d: 1 / (1 + 2 * d)),
+):
+    predicate = equality(alpha=2)
+    def compare(x):
+        formula = predicate([ltn.core.Term(x, ["left"]), right])
+        assert formula.free_vars == ["left", "right"]
+        return formula.tensor
+    def reference(x):
+        return similarity(np.linalg.norm(x[:, None] - targets, axis=(-2, -1)))
+    value, gradient = value_and_gradient(compare, matrices)
+    np.testing.assert_allclose(value, reference(matrices), atol=1e-6)
+    np.testing.assert_allclose(gradient, numerical_gradient(reference, matrices), atol=2e-5)
+
+    expected = similarity(np.array([0., 2.]))
+    np.testing.assert_allclose(array(predicate([matrix, vectors]).tensor), expected[None, :])
+    np.testing.assert_allclose(array(predicate([vectors, matrix]).tensor), expected[:, None])
+
+    # A missing feature must not turn unequal individuals into a perfect match.
+    invalid = ltn.Constant([[np.nan, 1.], [2., 3.]], trainable=False)
+    assert np.isnan(array(predicate([invalid, matrix]).tensor)).all()
+
+    if backend == "tensorflow":
+        compare_unknown_rank = trace_unknown_rank(equality(alpha=2).model)
+        zeros = native.zeros((2, 2))
+        np.testing.assert_allclose(compare_unknown_rank(zeros, native.ones_like(zeros)),
+                                   similarity(np.full(2, np.sqrt(2.))), atol=1e-6)
+        with np.testing.assert_raises_regex(
+            native.errors.InvalidArgumentError, "empty and nonempty"
+        ):
+            compare_unknown_rank(native.zeros((2, 0)), native.ones((2, 1)))
+        batch = native.zeros((2, 2, 2))
+        for args in ((batch, vectors.tensor), (vectors.tensor, batch)):
+            np.testing.assert_allclose(compare_unknown_rank(*args), expected, atol=1e-6)
+
+if backend == "tensorflow":
+    equal = ltn.utils.Pred_equal_smooth_exp()
+    # Exercise broadcasting, flattening and restoring free axes with no known rank.
+    @native.function(input_signature=[native.TensorSpec(None, native.float32)] * 2)
+    def compare_domains(xs, ys):
+        return equal([ltn.Variable("x", xs), ltn.Variable("y", ys)]).tensor
+
+    xs = native.ones((2, 2, 2))
+    with native.GradientTape() as tape:
+        tape.watch(xs)
+        actual = compare_domains(xs, native.zeros((3, 2)))
+    np.testing.assert_allclose(actual, np.full((2, 3), np.exp(-2)), atol=1e-6)
+    np.testing.assert_allclose(tape.gradient(actual, xs), np.full((2, 2, 2), -3*np.exp(-2)/2))
+    np.testing.assert_allclose(compare_domains([0., 1.], [1.]), [[np.exp(-1)], [1.]])
+    np.testing.assert_array_equal(compare_domains(left.tensor, empty.tensor), np.ones((2, 3)))
+
+    @native.function(input_signature=[native.TensorSpec(None, native.float32)])
+    def compare_constant(xs):
+        return equal([ltn.Constant(xs, trainable=False), matrix]).tensor
+
+    np.testing.assert_allclose(compare_constant(1.), [np.exp(-2)], atol=1e-6)
+
+    @native.function(input_signature=[native.TensorSpec([None, None, None], native.float32)] * 2)
+    def compare_dynamic(xs, ys):
+        return equal([ltn.Variable("x", xs), ltn.Variable("y", ys)]).tensor
+
+    for width in (2, 3, 0):
+        actual = compare_dynamic(native.zeros((2, 2, width)), native.ones((3, 2, width)))
+        np.testing.assert_allclose(actual, np.full((2, 3), np.exp(-np.sqrt(2 * width))), atol=1e-6)
+
+    @native.function
+    def compare_variable(xs):
+        return equal([ltn.Variable("x", xs), matrix]).tensor
+
+    xs = native.Variable(native.ones((2, 2, 2)))
+    with native.GradientTape() as tape:
+        actual = compare_variable(xs)
+    np.testing.assert_allclose(actual, np.full((2, 1), np.exp(-2)), atol=1e-6)
+    np.testing.assert_allclose(tape.gradient(actual, xs), np.full((2, 2, 2), -np.exp(-2)/2))
+else:
+    class CompareDomains(native.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.equal = ltn.utils.Pred_equal_smooth_exp()
+            self.features = ltn.Function.Lambda(lambda t: t)
+
+        def forward(self, xs, ys):
+            left = self.features(ltn.Variable("x", xs))
+            return self.equal([left, ltn.Variable("y", ys)]).tensor
+
+    # Both domains and the feature width must remain symbolic after export.
+    rows, cols, width = (native.export.Dim(name) for name in ("rows", "cols", "width"))
+    for strict_export in (False, True):
+        compare = native.export.export(
+            CompareDomains(), (native.zeros(3, 2, 4), native.ones(5, 2, 4)),
+            dynamic_shapes=({0: rows, 2: width}, {0: cols, 2: width}), strict=strict_export,
+        ).module()
+        actual = compare(native.zeros(4, 2, 3), native.ones(2, 2, 3))
+        np.testing.assert_allclose(array(actual), np.full((4, 2), np.exp(-np.sqrt(6))), atol=1e-6)
+
+if importlib.util.find_spec("lark"):
+    from ltn.parser import Grounding, tptp
+    # The parser uses squared distances, so opposite matrices have truth exp(-4).
+    rule = "! [X,Y] : (X = Y)"
+    grounding = Grounding(tptp.parse(f"fof(t,axiom,{rule})."))
+    if backend == "tensorflow":
+        compare_tptp = trace_unknown_rank(grounding.predicates["="].model)
+        actual = compare_tptp(native.zeros((2, 2, 2)), native.ones((2, 2)))
+        np.testing.assert_allclose(actual, np.full(2, np.exp(-4)), atol=1e-6)
+    data = [ltn.Constant(m, False) for m in (np.zeros((2, 2)), np.ones((2, 2)))]
+    # Default forall is the stable p-mean error with p=2, with two matches and two mismatches.
+    errors = 1 - (1 - f.eps) * np.array([1., np.exp(-4)])
+    result = grounding.evaluate(rule, individuals=data)
+    np.testing.assert_allclose(array(result.tensor), 1 - np.sqrt(np.mean(errors**2)), atol=1e-6)
+    grounding.quantifiers["!"] = ltn.Wrapper_Quantifier(f.Aggreg_Mean(), "forall")
+    result = grounding.evaluate(rule, individuals=data)
+    np.testing.assert_allclose(array(result.tensor), (1 + np.exp(-4)) / 2)
+
 strict = ltn.utils.Pred_equal_strict()
+np.testing.assert_array_equal(array(strict([matrix, vectors]).tensor), [[1., 0.]])
+np.testing.assert_array_equal(array(strict([vectors, matrix]).tensor), [[1.], [0.]])
+near = ltn.Constant([0., 1e-8], trainable=False)
+np.testing.assert_array_equal(array(strict([matrix, near]).tensor), [0.])
+if backend == "tensorflow":
+    compare_strict = trace_unknown_rank(ltn.utils.Pred_equal_strict().model)
+    batch = native.zeros((2, 2, 2))
+    for args in ((batch, vectors.tensor), (vectors.tensor, batch)):
+        np.testing.assert_array_equal(compare_strict(*args), [1., 0.])
+
+for predicate in (strict, ltn.utils.Pred_equal_smooth_exp(), ltn.utils.Pred_equal_smooth_inv()):
+    # Empty features agree with one another, but must not erase a nonempty feature.
+    np.testing.assert_array_equal(array(predicate([left, empty]).tensor), np.ones((2, 3)))
+    np.testing.assert_array_equal(array(predicate([empty_matrices, left]).tensor), np.ones((3, 2)))
+    for value in (1., np.nan):
+        single = ltn.Constant(value, trainable=False)
+        for args in ([left, single], [single, left]):
+            with np.testing.assert_raises_regex(ValueError, "empty and nonempty"):
+                predicate(args)
+
 a = ltn.Variable("a", [[1., 2.], [3., 4.]])
 b = ltn.Variable("b", [[1., 2.], [5., 6.]])
 np.testing.assert_array_equal(array(strict([a, b]).tensor), [[1., 0.], [0., 0.]])

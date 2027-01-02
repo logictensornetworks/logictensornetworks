@@ -87,6 +87,10 @@ def cast(value: Any, dtype: tf.dtypes.DType | str) -> tf.Tensor | tf.RaggedTenso
 def constant(value: Any, dtype: tf.dtypes.DType | str | None = None) -> tf.Tensor:
     """Construct a native constant without converting another framework's tensor."""
     check_tensor_backend(value)
+    if isinstance(value, tf.Variable):
+        # Match the detached eager snapshot without calling Variable.numpy() during tracing.
+        snapshot = tf.stop_gradient(value)
+        return snapshot if dtype is None else tf.cast(snapshot, dtype)
     return tf.constant(value, dtype=dtype)
 
 
@@ -109,7 +113,16 @@ def variable(
 
 def ndim(value: Any) -> int | None:
     """Return the statically known tensor rank."""
+    if isinstance(value, tf.Variable):
+        return value.shape.rank  # Converting a variable adds a graph read just to get its rank.
     return tf.convert_to_tensor(value).shape.rank
+
+
+def ensure_dynamic_features(value: tf.Tensor, n_free: int) -> tf.Tensor:
+    """Give scalar individuals one feature axis when the input rank is unknown."""
+    if n_free:
+        tf.debugging.assert_rank_at_least(value, 1, message="LTN Variables need a domain axis.")
+    return tf.cond(tf.rank(value) == n_free, lambda: tf.expand_dims(value, -1), lambda: value)
 
 
 def is_trainable(value: Any) -> builtins.bool:
@@ -171,6 +184,21 @@ def masked_aggregate(
             [1 if a in axes else dimensions[a] for a in builtins.range(len(values.shape))]
         )
     return tf.reshape(result, output_shape)
+
+
+def check_feature_emptiness(u: tf.Tensor, v: tf.Tensor) -> None:
+    """Prevent broadcasting a nonempty feature to zero elements."""
+    message = "Cannot broadcast empty and nonempty features together."
+    left, right = u.shape[1:], v.shape[1:]
+    if left.is_fully_defined() and right.is_fully_defined():
+        if (0 in left) != (0 in right):
+            raise ValueError(message)
+        return
+    tf.debugging.assert_equal(
+        tf.reduce_any(tf.shape(u)[1:] == 0),
+        tf.reduce_any(tf.shape(v)[1:] == 0),
+        message=message,
+    )
 
 
 def select_classes(values: tf.Tensor, indices: Any, batch_dims: int) -> tf.Tensor:

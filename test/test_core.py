@@ -60,6 +60,38 @@ class TestConstant(unittest.TestCase):
             self.assertTrue(isinstance(c.tensor, tf.Tensor))
             self.assertEqual(c.free_vars, [])
 
+    def test_variable_snapshot_inside_tf_function(self) -> None:
+        @tf.function
+        def doubled(value: tf.Variable) -> tf.Tensor:
+            return ltn.Constant(value, trainable=False).tensor * 2.0
+
+        for dtype in (tf.float32, tf.float64, tf.int32):
+            with self.subTest(dtype=dtype):
+                source = tf.Variable(3, dtype=dtype)
+                with tf.GradientTape() as tape:
+                    result = doubled(source)
+                self.assertEqual(result.dtype, tf.float32)
+                np.testing.assert_array_equal(result, [6.0])
+                self.assertIsNone(tape.gradient(result, source))
+                source.assign(4)
+                np.testing.assert_array_equal(doubled(source), [8.0])
+
+    def test_captured_variable_and_watched_tensor(self) -> None:
+        scale = tf.Variable(2.0)
+
+        @tf.function(input_signature=[tf.TensorSpec(None, tf.float32)])
+        def scaled(x: tf.Tensor) -> tf.Tensor:
+            return ltn.Constant(scale, False).tensor * ltn.Constant(x, False).tensor
+
+        x = tf.constant([1.0, 3.0])
+        with tf.GradientTape() as tape:
+            tape.watch(x)
+            result = scaled(x)
+        dx, dscale = tape.gradient(result, [x, scale])
+        np.testing.assert_array_equal(result, [2.0, 6.0])
+        np.testing.assert_array_equal(dx, [2.0, 2.0])
+        self.assertIsNone(dscale)
+
     def test_cast(self):
         for c_val in [
             [1, 2],
@@ -373,13 +405,11 @@ class TestFunction(unittest.TestCase):
                 )[0],
             )
         )
-        # Produces correct outputs with variable
-        self.assertTrue(
-            array_allclose(
-                f([self.x, self.y]).take("x", 0).take("y", 0).tensor,
-                f.model([tf.gather(self.x.tensor, [0]), tf.gather(self.y.tensor, [0])])[0],
-            )
-        )
+        # A batch and a single row can use different float32 accumulation orders.
+        row = f([self.x, self.y]).take("x", 0).take("y", 0).tensor
+        expected = f.model([self.x.tensor[:1], self.y.tensor[:1]])[0]
+        self.assertEqual(row.shape, expected.shape)
+        np.testing.assert_allclose(row, expected, rtol=1e-5, atol=1e-6)
         self.assertEqual(sorted(f([self.x, self.y]).free_vars), ["x", "y"])
         self.assertEqual(f([self.x, self.y])._get_dim_of_free_var("x"), self.n_x)
         self.assertEqual(f([self.x, self.y])._get_dim_of_free_var("y"), self.n_y)

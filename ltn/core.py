@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import Callable
 from typing import Any
@@ -15,6 +16,7 @@ class Expression:
         ops.check_tensor_backend(tensor)
         self.tensor: Any = tensor
         self.free_vars: list[VarLabel] = free_vars
+        self._kept_axes: tuple[int, ...] = ()
 
     def __repr__(self) -> str:
         return f"ltn.{self.__class__.__name__}(tensor={self.tensor}, free_vars={self.free_vars})"
@@ -69,14 +71,17 @@ class Variable(Term):
             if label.startswith(reserved):
                 raise ValueError(f"Labels starting with {reserved} are reserved.")
         try:
-            tensor = ops.constant(values, dtype=ops.float32)
-        except TypeError:
-            tensor = ops.convert_to_tensor(ops.cast(values, ops.float32), dtype=ops.float32)
-        if len(tensor.shape) == 0:
+            tensor = ops.convert_to_tensor(values, dtype=ops.float32)
+        except (TypeError, ValueError):
+            tensor = ops.cast(values, ops.float32)
+        rank = ops.ndim(tensor)
+        if rank == 0:
             raise ValueError(
                 "LTN Variables must be list of values. The given values are not iterable."
             )
-        if len(tensor.shape) == 1:  # ensure feature dims
+        if rank is None:
+            tensor = ops.ensure_dynamic_features(tensor, 1)
+        elif rank == 1:  # ensure feature dims
             tensor = tensor[:, ops.newaxis]
         free_vars = [label]
         super().__init__(tensor, free_vars=free_vars)
@@ -110,7 +115,10 @@ class Constant(Term):
             tensor = ops.constant(value, dtype=ops.float32)
         except TypeError:
             tensor = ops.convert_to_tensor(ops.cast(value, ops.float32), dtype=ops.float32)
-        if len(tensor.shape) == 0:  # ensure feature dims
+        rank = ops.ndim(tensor)
+        if rank is None:
+            tensor = ops.ensure_dynamic_features(tensor, 0)
+        elif rank == 0:  # ensure feature dims
             tensor = tensor[ops.newaxis]
         if self._trainable:
             # create the variable last: indexing a variable returns a tensor, which cannot be
@@ -158,8 +166,20 @@ def _flatten_free_dims(exprs: list[Expression], in_place: bool = False) -> list[
     if not in_place:
         exprs = [expr._copy() for expr in exprs]
     for expr in exprs:
-        non_var_shape = expr.tensor.shape[len(expr.free_vars) :]
-        expr.tensor = ops.reshape(expr.tensor, shape=ops.concat([[-1], non_var_shape], axis=0))
+        # A zero-width feature axis makes an inferred batch size (-1) ambiguous.
+        n_free = len(expr.free_vars)
+        if ops.ndim(expr.tensor) is None:
+            shape = ops.shape(expr.tensor)
+            batch = ops.reduce_prod(shape[:n_free], keepdims=True)
+            flat_shape = ops.concat([batch, shape[n_free:]], axis=0)
+        else:
+            # Only unknown dimensions need runtime shape operations in a TensorFlow graph.
+            shape = expr.tensor.shape
+            if any(dim is None for dim in shape):
+                dynamic = ops.shape(expr.tensor)
+                shape = [dynamic[i] if dim is None else dim for i, dim in enumerate(shape)]
+            flat_shape = [math.prod(shape[:n_free]), *shape[n_free:]]
+        expr.tensor = ops.reshape(expr.tensor, flat_shape)
         expr.free_vars = ["_flat_" + "_".join(expr.free_vars)]
     return exprs
 
@@ -180,13 +200,16 @@ class _Model:
             flat_inputs = _flatten_free_dims(inputs)
             t_outputs = nn.call_model(self.model, as_tensors(flat_inputs), *args, **kwargs)
         ops.check_tensor_backend(t_outputs)
-        free_dims = ops.cast(ops.shape(inputs[0].tensor)[: len(inputs[0].free_vars)], ops.int32)
+        shape = ops.shape(inputs[0].tensor)[: len(inputs[0].free_vars)]
         if self.with_feature_dims:
-            t_outputs = ops.reshape(
-                t_outputs, ops.concat([free_dims, ops.shape(t_outputs)[1:]], axis=0)
+            features = ops.shape(t_outputs)[1:]
+            # Keep symbolic Torch dimensions as a tuple during export.
+            shape = (
+                shape + features
+                if isinstance(shape, tuple)
+                else ops.concat([shape, features], axis=0)
             )
-        else:
-            t_outputs = ops.reshape(t_outputs, free_dims)
+        t_outputs = ops.reshape(t_outputs, shape)
         t_outputs = ops.cast(t_outputs, ops.float32)
         outputs = Expression(t_outputs, inputs[0].free_vars)
         return outputs
@@ -396,17 +419,14 @@ def broadcast_exprs(exprs: list[Expression], in_place: bool = False) -> list[Exp
         exprs = [expr._copy() for expr in exprs]
     for expr in exprs:
         free_vars_in_arg = list(expr.free_vars)
-        free_vars_not_in_arg = list(set(free_vars).difference(free_vars_in_arg))
+        free_vars_not_in_arg = [v for v in free_vars if v not in free_vars_in_arg]
         for new_free_var in free_vars_not_in_arg:
             new_idx = len(free_vars_in_arg)
             expr.tensor = ops.expand_dims(expr.tensor, axis=new_idx)
             expr.tensor = ops.repeat(expr.tensor, free_var_to_dim[new_free_var], axis=new_idx)
             free_vars_in_arg.append(new_free_var)
-        perm = [free_vars_in_arg.index(free_var) for free_var in free_vars] + list(
-            range(len(free_vars_in_arg), len(expr.tensor.shape))
-        )
-        expr.tensor = ops.transpose(expr.tensor, perm=perm)
-        expr.free_vars = free_vars
+        expr.free_vars = free_vars_in_arg
+        transpose_free_vars(expr, free_vars, in_place=True)
     return exprs
 
 
@@ -551,8 +571,19 @@ def broadcast_wff_and_mask(wff: Formula, mask: Formula) -> Formula:
 def transpose_free_vars(
     expr: Expression, new_var_order: list[VarLabel], in_place: bool = False
 ) -> Expression:
-    perm = [expr.free_vars.index(var) for var in new_var_order]
-    perm.extend(range(len(expr.free_vars), len(expr.tensor.shape)))
+    # A no-op transpose also strips the Parameter type from a frozen Torch scalar.
+    if expr.free_vars == new_var_order and ops.is_tensor(expr.tensor):
+        return expr if in_place else expr._copy()
+    perm = [expr._get_axis_of_free_var(var) for var in new_var_order]
+    # Keep retained singleton axes in place while reordering the live variables.
+    for axis in expr._kept_axes:
+        perm.insert(axis, axis)
+    rank = ops.ndim(expr.tensor)
+    if rank is None:
+        trailing = ops.range(len(perm), ops.rank(expr.tensor))
+        perm = ops.concat([ops.constant(perm, dtype=ops.int32), trailing], axis=0)
+    else:
+        perm.extend(range(len(perm), rank))
     if not in_place:
         expr = expr._copy()
     expr.tensor = ops.transpose(expr.tensor, perm)

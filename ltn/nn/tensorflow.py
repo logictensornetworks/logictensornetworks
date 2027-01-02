@@ -72,6 +72,10 @@ class LambdaModel(tf.keras.Model):
     def __init__(self, lambda_operator: Callable) -> None:
         super().__init__()
         self.lambda_layer = layers.Lambda(lambda_operator)
+        # Neither wrapper creates weights. Build without an input shape so Keras 3
+        # can trace the first call even when TensorSpec leaves the rank unknown.
+        self.lambda_layer.build(None)
+        self.built = True
 
     def call(self, inputs: tf.Tensor | list[tf.Tensor]) -> tf.Tensor:
         return self.lambda_layer(inputs)
