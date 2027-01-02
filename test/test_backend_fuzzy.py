@@ -283,8 +283,19 @@ for predicate in (strict, ltn.utils.Pred_equal_smooth_exp(), ltn.utils.Pred_equa
 a = ltn.Variable("a", [[1., 2.], [3., 4.]])
 b = ltn.Variable("b", [[1., 2.], [5., 6.]])
 np.testing.assert_array_equal(array(strict([a, b]).tensor), [[1., 0.], [0., 0.]])
-np.testing.assert_allclose(array(ltn.utils.Func_add()([a, b]).tensor),
+add = ltn.utils.Func_add()
+np.testing.assert_allclose(array(add([a, b]).tensor),
                            [[[2., 4.], [6., 8.]], [[4., 6.], [8., 10.]]])
+
+# Two vectors and two matrix rows can silently broadcast across individuals.
+m = ltn.Variable("m", [[[10., 20.], [30., 40.]]])
+expected = np.array([[[11., 22.], [31., 42.]], [[13., 24.], [33., 44.]]])
+np.testing.assert_array_equal(array(add([m, a]).tensor), expected[None, :])
+np.testing.assert_array_equal(array(add([a, m]).tensor), expected[:, None])
+_, gradient = value_and_gradient(
+    lambda x: add([m, ltn.core.Term(x, ["a"])]).tensor[0, 0], array(a.tensor)
+)
+np.testing.assert_array_equal(gradient, [[2., 2.], [0., 0.]])
 
 print("fuzzy operators, masked derivatives and utility equalities passed:", backend)
 """
