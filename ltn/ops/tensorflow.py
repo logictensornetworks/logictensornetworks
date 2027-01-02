@@ -78,6 +78,26 @@ def check_tensor_backend(value: Any) -> None:
             check_tensor_backend(item)
 
 
+def checked_exponent(value: Any, dtype: tf.dtypes.DType | None, message: str) -> tf.Tensor:
+    """Validate a tensor exponent at its working precision, including in tf.function."""
+    check_tensor_backend(value)
+    if not tf.is_tensor(value):
+        raise ValueError(message)
+    value = tf.convert_to_tensor(value)  # Keras variables may expose a string dtype.
+    tf.debugging.assert_rank(value, 0, message=message)
+    if not (value.dtype.is_floating or value.dtype.is_integer):
+        raise ValueError(message)
+    if dtype is not None:
+        value = tf.cast(value, dtype)
+    try:
+        if value.dtype.is_floating:
+            value = tf.debugging.assert_all_finite(value, message)
+        tf.debugging.assert_none_equal(value, tf.zeros_like(value), message=message)
+    except tf.errors.InvalidArgumentError as error:
+        raise ValueError(message) from error
+    return value
+
+
 def cast(value: Any, dtype: tf.dtypes.DType | str) -> tf.Tensor | tf.RaggedTensor:
     """Cast without accepting tensors owned by another framework."""
     check_tensor_backend(value)
