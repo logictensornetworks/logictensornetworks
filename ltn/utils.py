@@ -81,6 +81,11 @@ def Pred_equal_smooth_inv(alpha=1):
     )
 
 
-def Func_add():
-    """Returns a 2-ary LTN function that returns the element-wise addition of the inputs."""
-    return ltn.Function.Lambda(lambda args: args[0] + args[1])
+def Func_add() -> ltn.Function:
+    """Add features elementwise for each pair. Empty features can only be added to empty ones."""
+
+    def add(args: list[Any]) -> Any:
+        u, v = _align_features(args[0], args[1])
+        return u + v
+
+    return ltn.Function.Lambda(add)

@@ -283,8 +283,43 @@ for predicate in (strict, ltn.utils.Pred_equal_smooth_exp(), ltn.utils.Pred_equa
 a = ltn.Variable("a", [[1., 2.], [3., 4.]])
 b = ltn.Variable("b", [[1., 2.], [5., 6.]])
 np.testing.assert_array_equal(array(strict([a, b]).tensor), [[1., 0.], [0., 0.]])
-np.testing.assert_allclose(array(ltn.utils.Func_add()([a, b]).tensor),
+add = ltn.utils.Func_add()
+np.testing.assert_allclose(array(add([a, b]).tensor),
                            [[[2., 4.], [6., 8.]], [[4., 6.], [8., 10.]]])
+
+# Two vectors and two matrix rows can silently broadcast across individuals.
+m = ltn.Variable("m", [[[10., 20.], [30., 40.]]])
+expected = np.array([[[11., 22.], [31., 42.]], [[13., 24.], [33., 44.]]])
+np.testing.assert_array_equal(array(add([m, a]).tensor), expected[None, :])
+np.testing.assert_array_equal(array(add([a, m]).tensor), expected[:, None])
+_, gradient = value_and_gradient(
+    lambda x: add([m, ltn.core.Term(x, ["a"])]).tensor[0, 0], array(a.tensor)
+)
+np.testing.assert_array_equal(gradient, [[2., 2.], [0., 0.]])
+
+# The number of vectors need not match the number of matrix rows.
+three = ltn.Variable("three", [[1., 2.], [3., 4.], [5., 6.]])
+sums = array(m.tensor)[:, None] + array(three.tensor)[None, :, None, :]
+np.testing.assert_array_equal(array(add([m, three]).tensor), sums)
+np.testing.assert_array_equal(array(add([three, m]).tensor), sums.swapaxes(0, 1))
+
+# Broadcasting width one to width zero would silently discard the values.
+singletons = ltn.Variable("singletons", [[1.], [2.]])
+for args in ([left, singletons], [singletons, left]):
+    with np.testing.assert_raises_regex(ValueError, "empty and nonempty"):
+        add(args)
+assert tuple(add([left, empty]).tensor.shape) == (2, 3, 0)
+assert tuple(add([empty_matrices, left]).tensor.shape) == (3, 2, 2, 0)
+
+if backend == "tensorflow":
+    @native.function(input_signature=[native.TensorSpec(None, native.float32)] * 2)
+    def add_domains(xs, ys):
+        return add([ltn.Variable("x", xs), ltn.Variable("y", ys)]).tensor
+
+    np.testing.assert_array_equal(add_domains(m.tensor, three.tensor), sums)
+    assert tuple(add_domains(left.tensor, empty.tensor).shape) == (2, 3, 0)
+    with np.testing.assert_raises_regex(native.errors.InvalidArgumentError, "empty and nonempty"):
+        add_domains(left.tensor, singletons.tensor)
 
 print("fuzzy operators, masked derivatives and utility equalities passed:", backend)
 """
