@@ -7,8 +7,12 @@ import pathlib
 import subprocess
 import sys
 import unittest
+from decimal import Decimal
 
 import numpy as np
+
+from ltn import get_backend, ops
+from ltn.log.fuzzy_ops import Aggreg_LogMeanExp, Or_LogMeanExp
 
 LOGITS_WEIGHTS = [[0.5, -1.0, 2.0], [1.5, 0.3, -0.7]]
 INDIVIDUALS = [[0.1, 0.2], [0.3, 0.7], [-1.0, 2.0]]
@@ -95,6 +99,83 @@ def _reference_values() -> dict[str, float]:
         values[f"{activation} not"] = np.sum(np.log(1 - truth))
         values[f"{activation} masked"] = _log_mean_exp(np.log(truth[positive, 1]), axis=0)
     return values
+
+
+class TestLogMeanExpAlpha(unittest.TestCase):
+    def setUp(self) -> None:
+        pair = (ops.constant(-0.2), ops.constant(-0.8))
+        self.cases = ((Or_LogMeanExp, pair), (Aggreg_LogMeanExp, (ops.stack(pair),)))
+
+    def test_invalid_alpha(self) -> None:
+        invalid = (
+            0,
+            True,
+            False,
+            np.bool_(True),
+            np.array(0.0),
+            Decimal(0),
+            np.inf,
+            -np.inf,
+            np.nan,
+            1j,
+            ops.constant(True),
+            ops.constant(0.0),
+            ops.constant(np.inf),
+            ops.constant(np.nan),
+        )
+        for operator, inputs in self.cases:
+            for alpha in invalid:
+                with self.subTest(operator=operator.__name__, alpha=alpha):
+                    with self.assertRaisesRegex(ValueError, "alpha"):
+                        operator(alpha=alpha)
+                    with self.assertRaisesRegex(ValueError, "alpha"):
+                        operator()(*inputs, alpha=alpha)
+
+    def test_alpha_must_be_representable_in_the_input_dtype(self) -> None:
+        for operator, inputs in self.cases:
+            for alpha in (1e-50, 1e100):
+                with self.assertRaisesRegex(ValueError, "alpha"):
+                    operator(alpha)(*inputs)
+
+    def test_positive_and_negative_alpha(self) -> None:
+        for operator, inputs in self.cases:
+            for alpha in (0.5, -2):
+                expected = (np.logaddexp(-0.2 * alpha, -0.8 * alpha) - np.log(2)) / alpha
+                for value in (alpha, Decimal(alpha), np.array(alpha), ops.constant(alpha)):
+                    result = operator(alpha=value)(*inputs)
+                    self.assertAlmostEqual(float(result), expected, places=6)
+
+    def test_gradient_reaches_alpha(self) -> None:
+        for operator, inputs in self.cases:
+            alpha = ops.variable(1.0)
+            op = operator(alpha)
+            if get_backend() == "tensorflow":
+                import tensorflow as tf
+
+                with tf.GradientTape() as tape:
+                    value = op(*inputs)
+                gradient = tape.gradient(value, alpha)
+            else:
+                import torch
+
+                (gradient,) = torch.autograd.grad(op(*inputs), alpha)
+            self.assertTrue(np.isfinite(float(gradient)))
+            self.assertGreater(float(gradient), 0.0)
+
+    @unittest.skipUnless(get_backend() == "tensorflow", "TensorFlow graph mode")
+    def test_graph_checks_alpha_at_each_call(self) -> None:
+        import tensorflow as tf
+
+        for operator, inputs in self.cases:
+
+            @tf.function(input_signature=[tf.TensorSpec([], tf.float32)])
+            def evaluate(alpha: tf.Tensor) -> tf.Tensor:
+                return operator()(*inputs, alpha=alpha)
+
+            self.assertAlmostEqual(float(evaluate(tf.constant(1.0))), -0.45565923, places=6)
+            for alpha in (0.0, np.inf, np.nan):
+                with self.assertRaisesRegex(tf.errors.InvalidArgumentError, "alpha"):
+                    evaluate(tf.constant(alpha))
 
 
 class TestBackendLog(unittest.TestCase):

@@ -4,6 +4,11 @@ They take and return log truth degrees, in (-inf, 0]. See Badreddine et al., "lo
 Differentiable Fuzzy Logic in the Logarithm Space" (https://arxiv.org/abs/2306.14546).
 """
 
+import math
+from decimal import Decimal
+from numbers import Real
+from typing import Any
+
 import numpy as np
 
 from ltn import fuzzy_ops, ops
@@ -42,14 +47,39 @@ class Or_Max:
         return ops.maximum(x, y)
 
 
+def _checked_alpha(alpha: Any, xs: Any = None) -> Any:
+    """Validate the scale before dividing by it, including in traced calls."""
+    message = "`alpha` must be a finite non-zero real number."
+    if isinstance(alpha, np.ndarray) and alpha.ndim == 0:
+        alpha = alpha.item()
+    if isinstance(alpha, (bool, np.bool_)):
+        raise ValueError(message)
+    if isinstance(alpha, (Real, Decimal)):
+        try:
+            alpha = float(alpha)
+        except (OverflowError, ValueError) as error:
+            raise ValueError(message) from error
+        if not math.isfinite(alpha) or alpha == 0:
+            raise ValueError(message)
+        # Common scales are representable even in float16. Check more extreme
+        # scales after conversion so a nonzero Python value cannot become zero.
+        if xs is None or float(np.finfo(np.float16).tiny) <= abs(alpha) <= float(
+            np.finfo(np.float16).max
+        ):
+            return alpha
+        alpha = ops.constant(alpha, dtype=xs.dtype)
+    return ops.checked_exponent(alpha, getattr(xs, "dtype", None), message)
+
+
 class Or_LogMeanExp:
-    """Smooth maximum of two log truth degrees, bounded above by their maximum."""
+    """Smooth maximum for positive `alpha` and smooth minimum for negative `alpha`."""
 
     def __init__(self, alpha=1.0):
+        _checked_alpha(alpha)
         self.alpha = alpha
 
     def __call__(self, x, y, alpha=None):
-        alpha = self.alpha if alpha is None else alpha
+        alpha = _checked_alpha(self.alpha if alpha is None else alpha, x)
         return log_mean_exp(alpha * ops.stack([x, y], axis=-1), axis=-1) / alpha
 
 
@@ -81,15 +111,16 @@ class Aggreg_Mean:
 class Aggreg_LogMeanExp:
     """Existential quantification with a smooth maximum, bounded above by the maximum.
 
-    Its result lies in [max(xs) - log(n)/alpha, max(xs)], so it stays a log truth degree
-    (unlike LogSumExp, which can exceed 0). `alpha` sets how close it is to the maximum.
+    For positive `alpha` the result lies in [max(xs) - log(n)/alpha, max(xs)].
+    Negative `alpha` gives a smooth minimum. The scale must be finite and nonzero.
     """
 
     def __init__(self, alpha=1.0):
+        _checked_alpha(alpha)
         self.alpha = alpha
 
     def __call__(self, xs, axis=None, keepdims=False, alpha=None):
-        alpha = self.alpha if alpha is None else alpha
+        alpha = _checked_alpha(self.alpha if alpha is None else alpha, xs)
         return log_mean_exp(alpha * xs, axis=axis, keepdims=keepdims) / alpha
 
 

@@ -36,6 +36,18 @@ def convert_to_tensor(value: Any, dtype: torch.dtype | None = None) -> torch.Ten
 constant = convert_to_tensor
 
 
+def checked_exponent(value: Any, dtype: torch.dtype | None, message: str) -> torch.Tensor:
+    """Validate a tensor exponent without detaching it from autograd."""
+    check_tensor_backend(value)
+    if not torch.is_tensor(value) or value.dtype == torch.bool or value.is_complex():
+        raise ValueError(message)
+    if dtype is not None:
+        value = value.to(dtype=dtype)
+    if torch.any(~torch.isfinite(value) | (value == 0)):
+        raise ValueError(message)
+    return value
+
+
 def cast(value: Any, dtype: torch.dtype) -> torch.Tensor:
     """Cast without detaching gradients."""
     return convert_to_tensor(value, dtype=dtype)

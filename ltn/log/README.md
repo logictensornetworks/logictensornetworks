@@ -18,8 +18,10 @@ log-LTN uses the product t-norm and the maximum t-conorm, which are simple in lo
 | `forall x` | product | `Aggreg_Mean`: mean of log truth degrees (or `Aggreg_Sum`, the product) |
 | `exists x` | max | `Aggreg_LogMeanExp(alpha)`: a smooth max (or `Aggreg_Max`) |
 
-- **Smooth max.** `LogMeanExp` lies in `[max - log(n)/alpha, max]`, so unlike LogSumExp it never
-  exceeds 0. A larger `alpha` brings it closer to the max, with sparser gradients.
+- **Smooth max.** For positive `alpha`, `LogMeanExp` lies in `[max - log(n)/alpha, max]`.
+  Larger values bring it closer to the maximum, with sparser gradients. Negative values
+  give a smooth minimum. Both `Or_LogMeanExp` and `Aggreg_LogMeanExp` require a finite,
+  nonzero real `alpha`, whether set at construction or supplied to a call.
 - **Universal quantifier.** `Aggreg_Mean` averages log truth degrees (a geometric mean of truth
   degrees), so a formula weighs the same in the loss whatever the size of its domain.
 - **Empty domains.** Over an empty domain (e.g. a mask that guards nothing), `forall` is
