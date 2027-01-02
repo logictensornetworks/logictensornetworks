@@ -238,6 +238,21 @@ class TestLogitsCallArguments(unittest.TestCase):
                             call(scores, class_index=extra)
                 self.assertEqual(call([scores, index], training=True).free_vars, ["x", "i"])
 
+    def test_check_term_types_and_label_precision_in_all_modes(self) -> None:
+        scores = ltn.Variable("x", [[2.0, -1.0]])
+        for predicate in (ltn.log.Predicate.Sigmoid(), ltn.log.Predicate.Softmax()):
+            for call in (predicate, predicate.log, predicate.nlog):
+                with self.assertRaisesRegex(TypeError, "Term"):
+                    call([scores.tensor, ltn.Constant(1, False)])
+                with self.assertRaisesRegex(TypeError, "Term"):
+                    call([scores, ltn.ops.constant(0)])
+                for bad in (False, np.bool_(True), 1.0000000001):
+                    with self.assertRaisesRegex(ValueError, "Class indices"):
+                        call([scores, ltn.Constant(bad, False)])
+        for bad in (True, 1 + 999j):
+            with self.assertRaisesRegex(ValueError, "Class indices"):
+                ltn.ops.select_classes(scores.tensor, [bad], batch_dims=1)
+
     def test_ordinary_model_containers_are_not_consumed(self) -> None:
         scores = ltn.Variable("x", [[2.0], [-1.0]])
         predicate = ltn.Predicate.Sigmoid()

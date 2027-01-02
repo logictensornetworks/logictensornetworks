@@ -114,6 +114,12 @@ class LambdaModel(nn.Module):
         return self.operator(inputs)
 
 
+def check_class_index_source(valid: Any) -> None:
+    """Reject labels that lost their original type or precision in float32."""
+    if not valid:
+        raise ValueError("Class indices must be finite integers.")
+
+
 class FromLogitsModel(nn.Module):
     """Apply an activation to the logits of a model, optionally selecting one class each."""
 

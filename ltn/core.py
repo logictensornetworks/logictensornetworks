@@ -5,6 +5,8 @@ from collections import abc
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
+
 from ltn import nn, ops
 
 VarLabel = str
@@ -48,12 +50,65 @@ class Expression:
         return result
 
 
+def _all_valid_indices(flags: abc.Iterable[Any]) -> Any:
+    checks = []
+    for valid in flags:
+        if valid is False:
+            return False
+        if valid is not True:
+            checks.append(valid)
+    return ops.reduce_all(ops.stack(checks)) if checks else True
+
+
+def _valid_index_source(value: Any) -> Any:
+    """Remember type and precision that converting features to float32 can erase."""
+    if isinstance(value, (list, tuple)):
+        return _all_valid_indices(_valid_index_source(item) for item in value)
+    if isinstance(value, (bool, np.bool_, complex, np.complexfloating)):
+        return False
+    if isinstance(value, (float, np.floating)):
+        return float(value) == float(np.float32(value))
+    if isinstance(value, (int, np.integer)):
+        return int(value) == float(np.float32(value))
+    if isinstance(value, np.ndarray):
+        if value.dtype.kind in "bc":
+            return False
+        if value.dtype.kind in "iuf" and value.dtype.itemsize >= 4 and value.dtype != np.float32:
+            return bool(np.all(value == value.astype(np.float32)))
+        return True
+    if ops.is_tensor(value):
+        if value.dtype == ops.bool or getattr(value.dtype, "is_complex", False):
+            return False
+        if value.dtype != ops.float32:
+            # Keep only a scalar. A symbolic input must not be read on the host.
+            return ops.reduce_all(
+                ops.equal(value, ops.cast(ops.cast(value, ops.float32), value.dtype))
+            )
+    return True
+
+
 class Term(Expression):
+    _valid_index: Any = True
+
+    def _remember_index_source(self, value: Any) -> None:
+        # A class label has one feature axis, even for a tuple of indices.
+        if getattr(value, "dtype", None) == ops.float32:
+            return
+        rank = ops.ndim(self.tensor)
+        if rank is None or rank == len(self.free_vars) + 1:
+            self._valid_index = _valid_index_source(value)
+
+    def _check_class_index(self) -> None:
+        if self._valid_index is not True:
+            nn.check_class_index_source(self._valid_index)
+
     def __init__(self, tensor: Any, free_vars: list[VarLabel]) -> None:
         super().__init__(tensor, free_vars=free_vars)
 
     def _copy(self) -> Term:
-        return Term(self.tensor, self.free_vars.copy())
+        term = Term(self.tensor, self.free_vars.copy())
+        term._valid_index = self._valid_index
+        return term
 
 
 class Formula(Expression):
@@ -81,6 +136,7 @@ class Variable(Term):
             tensor = tensor[:, ops.newaxis]
         free_vars = [label]
         super().__init__(tensor, free_vars=free_vars)
+        self._remember_index_source(values)
         self.label: VarLabel = label
         self.locked_diag_label: str = None
 
@@ -101,6 +157,7 @@ class Variable(Term):
         dump_values = [0.0]
         variable = cls(label, dump_values)
         variable.tensor = ops.stack(as_tensors(constants))
+        variable._valid_index = _all_valid_indices(c._valid_index for c in constants)
         return variable
 
 
@@ -119,6 +176,7 @@ class Constant(Term):
             tensor = ops.variable(tensor, trainable=True)
         free_vars = []
         super().__init__(tensor, free_vars=free_vars)
+        self._remember_index_source(value)
 
     def __repr__(self) -> str:
         return (
@@ -208,20 +266,17 @@ class Predicate(_Model):
     def __init__(self, model: Any) -> None:
         super().__init__(model, with_feature_dims=False)
 
-    def __call__(self, inputs: Term | list[Term], *args: Any, **kwargs: Any) -> Formula:
-        if not isinstance(inputs, (list, tuple)):
-            if not isinstance(inputs, Term):
+    @staticmethod
+    def _check_terms(inputs: Term | list[Term]) -> None:
+        for term in inputs if isinstance(inputs, (list, tuple)) else (inputs,):
+            if not isinstance(term, Term):
                 raise TypeError(
                     f"The input to a LTN Predicate should be instances of {Term}. "
-                    f"Got an instance of {type(inputs)} instead."
+                    f"Got an instance of {type(term)} instead."
                 )
-        else:
-            for x in inputs:
-                if not isinstance(x, Term):
-                    raise TypeError(
-                        f"The input to a LTN Predicate should be instances of {Term}. "
-                        f"Got an instance of {type(x)} instead."
-                    )
+
+    def __call__(self, inputs: Term | list[Term], *args: Any, **kwargs: Any) -> Formula:
+        self._check_terms(inputs)
         call = self.model if isinstance(self.model, _LogitsActivation) else super().__call__
         expr = call(inputs, *args, **kwargs)
         wff = Formula(expr.tensor, expr.free_vars)
@@ -623,6 +678,7 @@ class _LogitsActivation:
                 f"of shape {class_shape} per individual."
             )
         index = inputs[1]
+        index._check_class_index()
         if list(index.tensor.shape)[len(index.free_vars) :] not in ([], [1]):
             raise ValueError("A class index must be one integer per individual.")
         idx = ops.reshape(index.tensor, ops.shape(index.tensor)[: len(index.free_vars)])

@@ -80,6 +80,7 @@ class Predicate(core.Predicate):
     def log(self, inputs: core.Term | list[core.Term], *args: Any, **kwargs: Any) -> LogFormula:
         """log(P(inputs)): the log truth degrees of the predicate."""
         if self._log_model is not None:
+            self._check_terms(inputs)
             expr = self._log_model(inputs, *args, **kwargs)
         else:
             expr = self(inputs, *args, **kwargs)
@@ -89,6 +90,7 @@ class Predicate(core.Predicate):
     def nlog(self, inputs: core.Term | list[core.Term], *args: Any, **kwargs: Any) -> LogFormula:
         """log(1 - P(inputs)): the log truth degrees of the negated predicate."""
         if self._nlog_model is not None:
+            self._check_terms(inputs)
             expr = self._nlog_model(inputs, *args, **kwargs)
         else:
             expr = self(inputs, *args, **kwargs)

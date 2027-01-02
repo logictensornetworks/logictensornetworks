@@ -388,7 +388,11 @@ def select_classes(values: Any, indices: Any, batch_dims: int) -> torch.Tensor:
     indices = convert_to_tensor(indices)
     n_classes = values.shape[batch_dims]
     # Check before moving to the logits' device. MPS cannot represent float64.
-    if indices.is_floating_point() and torch.any(indices != torch.round(indices)):
+    if indices.dtype == torch.bool or indices.is_complex():
+        raise ValueError("Class indices must be finite integers.")
+    if indices.is_floating_point() and torch.any(
+        ~torch.isfinite(indices) | (indices != torch.round(indices))
+    ):
         raise IndexError(f"Class indices must be integers in [0, {n_classes}).")
     indices = indices.long().to(device=values.device)
     if torch.any((indices < 0) | (indices >= n_classes)):

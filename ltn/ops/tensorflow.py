@@ -182,9 +182,12 @@ def select_classes(values: tf.Tensor, indices: Any, batch_dims: int) -> tf.Tenso
     indices = tf.convert_to_tensor(indices)
     # Check before narrowing: a fractional float64 label can round to an integer in float32.
     if indices.dtype.is_floating:
+        indices = tf.debugging.assert_all_finite(indices, "Class indices must be finite integers.")
         tf.debugging.assert_equal(
             indices, tf.round(indices), message="Class indices must be integers."
         )
+    elif not indices.dtype.is_integer:
+        raise ValueError("Class indices must be finite integers.")
     indices = tf.cast(indices, tf.int64)
     n_classes = tf.shape(values, out_type=tf.int64)[batch_dims]
     tf.debugging.assert_non_negative(indices, message="Class indices must be >= 0.")
