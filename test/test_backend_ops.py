@@ -146,6 +146,207 @@ np.testing.assert_array_equal(array(gradient), 0.)
 """
 
 
+EMPTY_AGGREGATION = r"""
+import warnings
+import ltn
+
+for op in (fuzzy_ops.Aggreg_pMeanError(), fuzzy_ops.Aggreg_pMean(),
+           fuzzy_ops.Aggreg_Min(), fuzzy_ops.Aggreg_Mean()):
+    result = ltn.Wrapper_Formula_Aggregator(op)([])
+    assert isinstance(result, ltn.core.Formula) and result.free_vars == []
+    assert result.tensor.shape == () and result.tensor.dtype == native.float32
+    np.testing.assert_array_equal(array(result.tensor), 1.)
+
+for op in (ltn.log.fuzzy_ops.Aggreg_Mean(), ltn.log.fuzzy_ops.Aggreg_Sum()):
+    result = ltn.log.Wrapper_Formula_Aggregator(op)([])
+    assert isinstance(result, ltn.log.LogFormula) and result.free_vars == []
+    assert result.tensor.shape == () and result.tensor.dtype == native.float32
+    np.testing.assert_array_equal(array(result.tensor), 0.)
+    np.testing.assert_array_equal(array(result.sat().tensor), 1.)
+
+# The legacy log-product reducer accepts ordinary truths but returns log truth.
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", UserWarning)
+    log_product = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_LogProd())
+np.testing.assert_array_equal(array(log_product([]).tensor), 0.)
+np.testing.assert_array_equal(array(log_product([], keepdims=True).tensor), [0.])
+
+# Kept reductions must stack together when only some groups are empty.
+for wrapper, value, expected in (
+    (ltn, ltn.Proposition(.6, trainable=False), .8),
+    (ltn.log, ltn.log.LogFormula(tensor(-.6), []), -.3),
+):
+    mean = wrapper.Wrapper_Formula_Aggregator(wrapper.fuzzy_ops.Aggreg_Mean())
+    empty = mean([], keepdims=True)
+    assert tuple(empty.tensor.shape) == (1,)
+    mixed = mean([empty, mean([value], keepdims=True)])
+    np.testing.assert_allclose(array(mixed.tensor), expected)
+    np.testing.assert_allclose(array(mean([empty._copy(), value]).tensor), expected)
+
+# Empty groups have no input dtype. A nonempty sibling supplies it, in either order.
+for wrapper, formula, truth, expected in (
+    (ltn, ltn.core.Formula, .5, .75),
+    (ltn.log, ltn.log.LogFormula, -.5, -.25),
+):
+    mean = wrapper.Wrapper_Formula_Aggregator(wrapper.fuzzy_ops.Aggreg_Mean())
+    for keep in (False, True):
+        empty = mean([], keepdims=keep)
+        def combine(value):
+            full = mean([formula(value, [])], keepdims=keep)
+            return mean([empty, full]).tensor, mean([full, empty._copy()]).tensor
+        if backend == "tensorflow":
+            combine = native.function(combine, autograph=False)
+        for dtype in (native.float16, native.float32, native.float64):
+            if backend == "tensorflow":
+                value = native.constant(truth, dtype)
+                with native.GradientTape() as tape:
+                    tape.watch(value)
+                    left, right = combine(value)
+                gradient = tape.gradient(left, value)
+            else:
+                value = native.tensor(truth, dtype=dtype, requires_grad=True)
+                left, right = combine(value)
+                gradient, = native.autograd.grad(left, value)
+            assert left.dtype == right.dtype == gradient.dtype == dtype
+            np.testing.assert_array_equal(array(left), expected)
+            np.testing.assert_array_equal(array(right), expected)
+            np.testing.assert_array_equal(array(gradient), .5)
+            assert empty.tensor.dtype == native.float32
+            nested = mean([empty, empty._copy()], keepdims=keep)
+            mixed = mean([nested, formula(value, [])]).tensor
+            assert mixed.dtype == dtype
+            np.testing.assert_array_equal(array(mixed), expected)
+
+            quantify = wrapper.Wrapper_Quantifier(wrapper.fuzzy_ops.Aggreg_Mean(), "forall")
+            x = ltn.Variable("x", [.3, .7])
+            guard = ltn.core.Formula(tensor([1., 0.]), ["x"])
+            quantified = quantify(x, empty, mask=guard)
+            mixed = mean([quantified, formula(value, [])]).tensor
+            assert mixed.dtype == dtype
+            np.testing.assert_array_equal(array(mixed), expected)
+
+            negate = wrapper.Wrapper_Connective(wrapper.fuzzy_ops.Not_Std())
+            negated = negate(empty)
+            mixed = mean([negated, formula(value, [])]).tensor
+            assert mixed.dtype == dtype
+            target = (float(array(negated.tensor).item()) + truth) / 2
+            np.testing.assert_allclose(array(mixed), target, rtol=1e-3)
+
+            if wrapper is ltn:
+                conjunction = ltn.Wrapper_Connective(fuzzy_ops.And_Min())
+            else:
+                conjunction = ltn.log.Wrapper_Connective(ltn.log.fuzzy_ops.And_Sum())
+            connected = conjunction(empty, formula(value, [])).tensor
+            assert connected.dtype == dtype
+            np.testing.assert_array_equal(array(connected), truth)
+
+if backend == "tensorflow":
+    mean = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
+    @native.function(input_signature=[native.TensorSpec(None)], autograph=False)
+    def combine_unknown(value):
+        dynamic = mean([ltn.core.Formula(value, [])], keepdims=True)
+        fixed = mean([ltn.Proposition(1., False)], keepdims=True)
+        return mean([dynamic, fixed]).tensor, mean([dynamic, mean([], keepdims=True)]).tensor
+    for result in combine_unknown(native.constant(.5)):
+        assert result.shape == ()
+        np.testing.assert_array_equal(array(result), .75)
+
+# A retained singleton must not broadcast against the free variable's axis.
+mean = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
+x = ltn.Variable("x", [.2, .7])
+formula = ltn.Predicate.Lambda(lambda t: t[:, 0])(x)
+minimum = ltn.Wrapper_Connective(fuzzy_ops.And_Min())
+forall = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), "forall")
+guard = ltn.core.Formula(tensor([1., 0.]), ["x"])
+y = ltn.Variable("y", [.1, .4, .9])
+other = ltn.Predicate.Lambda(lambda t: t[:, 0])(y)
+for group, expected in (([], .45), ([ltn.Proposition(.5, False)], .35)):
+    kept = mean(group, keepdims=True)._copy()
+    paired = minimum(kept, formula)
+    assert paired.free_vars == ["x"] and tuple(paired.tensor.shape) == (2,1)
+    closed = forall(x, paired)
+    np.testing.assert_allclose(array(closed.tensor), [expected])
+    mixed = mean([closed, ltn.Proposition(.6, False)])
+    np.testing.assert_allclose(array(mixed.tensor), (expected + .6) / 2)
+    selected = forall(x, paired, mask=guard)
+    assert selected.free_vars == [] and tuple(selected.tensor.shape) == (1,)
+    np.testing.assert_allclose(array(selected.tensor), [.2])
+    nested = forall([x, y], minimum(paired, other), mask=guard)
+    np.testing.assert_allclose(array(nested.tensor), [(.1 + .2 + .2) / 3])
+
+# A retained leading or trailing mask axis is independent of the selected individuals.
+ones = ltn.Predicate.Lambda(lambda t: t[:, 0] * 0 + 1)(y)
+for layout in (minimum(ones, guard), minimum(guard, ones)):
+    selection = forall(y, layout, keepdims=True)._copy()
+    selected = forall(x, formula, mask=selection)
+    assert tuple(selected.tensor.shape) == ()
+    np.testing.assert_allclose(array(selected.tensor), .2)
+
+# An empty knowledge base bypasses even a custom reducer.
+def custom(values, *, scale):
+    assert values.shape[0] > 0
+    return scale * ops.reduce_sum(values)
+custom_agg = ltn.Wrapper_Formula_Aggregator(custom)
+np.testing.assert_array_equal(array(custom_agg([], scale=.5).tensor), 1.)
+
+# Maximum represents disjunction. Its empty identity is false, also in log space.
+for wrapper, expected in ((ltn, 0.), (ltn.log, -np.inf)):
+    maximum = wrapper.Wrapper_Formula_Aggregator(wrapper.fuzzy_ops.Aggreg_Max())
+    np.testing.assert_array_equal(array(maximum([]).tensor), expected)
+    np.testing.assert_array_equal(array(maximum([], keepdims=True).tensor), [expected])
+
+# Smooth maximum and minimum have the same empty identities as their hard counterparts.
+def smooth_empty(alpha):
+    op = ltn.log.fuzzy_ops.Aggreg_LogMeanExp(alpha)
+    return ltn.log.Wrapper_Formula_Aggregator(op)([], keepdims=True).tensor
+
+for alpha, expected in ((1., -np.inf), (-2., 0.)):
+    np.testing.assert_array_equal(array(smooth_empty(alpha)), [expected])
+    np.testing.assert_array_equal(array(smooth_empty(tensor(alpha))), [expected])
+if backend == "tensorflow":
+    traced = native.function(smooth_empty, input_signature=[native.TensorSpec((), native.float32)])
+    np.testing.assert_array_equal(array(traced(tensor(2.))), [-np.inf])
+    np.testing.assert_array_equal(array(traced(tensor(-1.))), [0.])
+
+# Only a collection of formulas is valid.
+aggregate = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
+for invalid in (None, False, 0, "", b"", "not formulas", {}, {"p": formula}, memoryview(b"")):
+    with np.testing.assert_raises(TypeError):
+        aggregate(invalid)
+for invalid in (tensor([]), tensor([.5]), np.array([]), np.array([.5])):
+    with np.testing.assert_raises(TypeError):
+        aggregate(invalid)
+for collection in (set(), frozenset(), iter(()), range(0), np.array([], dtype=object)):
+    np.testing.assert_array_equal(array(aggregate(collection).tensor), 1.)
+formulas = np.array([ltn.Proposition(v, trainable=False) for v in (.2, .6)], dtype=object)
+np.testing.assert_allclose(array(aggregate(formulas).tensor), .4)
+np.testing.assert_allclose(array(custom_agg(iter(formulas), scale=.5).tensor), .4)
+
+if backend == "torch":
+    # A fixed empty truth can be combined with explicitly placed, trainable formulas.
+    devices = ["meta"]
+    if native.backends.mps.is_available():
+        devices.append("mps")
+    if native.cuda.is_available():
+        devices.append("cuda")
+    for device in devices:
+        value = native.tensor(.6, device=device, requires_grad=True)
+        for keep in (False, True):
+            empty = aggregate([], keepdims=keep)
+            full = aggregate([ltn.core.Formula(value, [])], keepdims=keep)
+            result = aggregate([full, empty]).tensor
+            gradient, = native.autograd.grad(result, [value])
+            assert result.device == gradient.device == value.device
+            assert empty.tensor.device.type == "cpu"
+            if device != "meta":
+                np.testing.assert_allclose(array(result), .8)
+                np.testing.assert_allclose(array(gradient), .5)
+        # A caller-supplied singleton is still an explicitly placed vector.
+        with np.testing.assert_raises(RuntimeError):
+            aggregate([full, ltn.core.Formula(tensor([1.]), [])])
+"""
+
+
 FOREIGN = r"""
 if backend == "tensorflow":
     import torch as foreign
@@ -254,6 +455,12 @@ class TestBackendOps(unittest.TestCase):
 
     def test_torch_empty_custom_mask_gradients(self) -> None:
         self.run_backend("torch", EMPTY_MASK)
+
+    def test_tensorflow_empty_aggregation(self) -> None:
+        self.run_backend("tensorflow", EMPTY_AGGREGATION)
+
+    def test_torch_empty_aggregation(self) -> None:
+        self.run_backend("torch", EMPTY_AGGREGATION)
 
     def test_tensorflow_foreign_fuzzy_tensors(self) -> None:
         if importlib.util.find_spec("torch") is None:

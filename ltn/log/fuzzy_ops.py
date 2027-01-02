@@ -59,6 +59,8 @@ class Aggreg_Max:
     def __call__(self, xs, axis=None, keepdims=False):
         return ops.reduce_max(xs, axis=axis, keepdims=keepdims)
 
+    empty_value = -np.inf  # log(0)
+
 
 class Aggreg_Sum:
     """Universal quantification with the product aggregator, in log space."""
@@ -91,6 +93,11 @@ class Aggreg_LogMeanExp:
     def __call__(self, xs, axis=None, keepdims=False, alpha=None):
         alpha = self.alpha if alpha is None else alpha
         return log_mean_exp(alpha * xs, axis=axis, keepdims=keepdims) / alpha
+
+    @property
+    def empty_value(self) -> "ops.Tensor":
+        """An empty smooth maximum is false and an empty smooth minimum is true."""
+        return ops.where(self.alpha < 0, 0.0, -np.inf)
 
 
 def log_mean_exp(xs, axis=None, keepdims=False):
