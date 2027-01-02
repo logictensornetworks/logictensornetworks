@@ -87,6 +87,10 @@ def cast(value: Any, dtype: tf.dtypes.DType | str) -> tf.Tensor | tf.RaggedTenso
 def constant(value: Any, dtype: tf.dtypes.DType | str | None = None) -> tf.Tensor:
     """Construct a native constant without converting another framework's tensor."""
     check_tensor_backend(value)
+    if isinstance(value, tf.Variable):
+        # Match the detached eager snapshot without calling Variable.numpy() during tracing.
+        snapshot = tf.stop_gradient(value)
+        return snapshot if dtype is None else tf.cast(snapshot, dtype)
     return tf.constant(value, dtype=dtype)
 
 
