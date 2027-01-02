@@ -119,6 +119,7 @@ class TestBackendDevices(unittest.TestCase):
             y = ltn.Variable("y", [.25, .75])
             scores = Formula(torch.tensor([[.25, .5], [.75, .5]]), ["y", "z"])
             partial = quantify(y, scores, keepdims=True)
+            column = quantify(y, Formula(torch.tensor([[.25], [.75]]), ["y"]), keepdims=True)
             selected = transpose_free_vars(partial, ["z"]).take("z", 1)
             logged = ltn.log.Wrapper_Formula_Aggregator(ltn.log.fuzzy_ops.Aggreg_Mean())
             log_value = ltn.log.LogFormula(torch.tensor(.5).log(), [])
@@ -133,6 +134,11 @@ class TestBackendDevices(unittest.TestCase):
                 values = torch.tensor([.2, .8], device=device, requires_grad=True)
                 remote = Formula(values, ["x"])
                 x = ltn.Variable("x", values.detach())
+                result = aggregate([column, quantify(x, remote)]).tensor
+                assert result.shape == () and result.device == values.device
+                assert column.tensor.device.type == "cpu" and column.tensor.shape == (1, 1)
+                if device != "meta":
+                    torch.testing.assert_close(result, values.new_tensor(.5))
                 for scalar in (fixed._copy(), selected, log_mean._copy().sat()):
                     original = scalar.tensor
                     assert original.shape == (1,)

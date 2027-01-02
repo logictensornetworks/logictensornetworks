@@ -590,12 +590,27 @@ class Wrapper_Formula_Aggregator:
                     f"The aggregated formulas should be instances of {self.formula_class}. "
                     f"Got an instance of {type(wff)} instead."
                 )
-        # A retained reduction axis is not another formula. Remove it before stacking.
-        wffs = [wff._without_kept_axes() for wff in wffs]
-        for wff in wffs:
             if wff.free_vars:  # list not empty
                 raise ValueError("Some formulas still contain free variables.")
-        tensors = ops.align_scalar_devices(as_tensors(wffs))
+        tensors = [wff._without_kept_axes().tensor for wff in wffs]
+        # A retained reduction of a column can still have shape (1,). When stacking
+        # with a scalar, drop its remaining singleton dimensions, not explicit vectors.
+        if any(wff._kept_axes for wff in wffs):
+            ranks = [ops.ndim(t) for t in tensors]
+
+            def squeeze_columns() -> list[Any]:
+                return [
+                    ops.squeeze(t) if wff._kept_axes else t
+                    for wff, t in zip(wffs, tensors, strict=True)
+                ]
+
+            if 0 in ranks:
+                tensors = squeeze_columns()
+            elif None in ranks:
+                # TensorFlow may only know which siblings are scalar at runtime.
+                has_scalar = ops.reduce_any(ops.stack([ops.rank(t) for t in tensors]) == 0)
+                tensors = ops.cond(has_scalar, squeeze_columns, lambda: tensors)
+        tensors = ops.align_scalar_devices(tensors)
         t_result = self.aggreg_op(ops.stack(tensors), **kwargs)
         result = self.formula_class(t_result, free_vars=[])
         if wffs and wffs[0]._is_empty_aggregate:
