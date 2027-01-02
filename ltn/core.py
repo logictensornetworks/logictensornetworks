@@ -92,7 +92,7 @@ class Term(Expression):
 
     def _remember_index_source(self, value: Any) -> None:
         # A class label has one feature axis, even for a tuple of indices.
-        if getattr(value, "dtype", None) == ops.float32:
+        if ops.is_tensor(value) and value.dtype == ops.float32:
             return
         rank = ops.ndim(self.tensor)
         if rank is None or rank == len(self.free_vars) + 1:
