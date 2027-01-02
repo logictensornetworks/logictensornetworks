@@ -188,7 +188,7 @@ def masked_aggregate(
 
 def check_feature_emptiness(u: tf.Tensor, v: tf.Tensor) -> None:
     """Prevent broadcasting a nonempty feature to zero elements."""
-    message = "Cannot compare empty and nonempty features."
+    message = "Cannot broadcast empty and nonempty features together."
     left, right = u.shape[1:], v.shape[1:]
     if left.is_fully_defined() and right.is_fully_defined():
         if (0 in left) != (0 in right):
