@@ -117,6 +117,18 @@ guard = Formula(tensor([1., 0.]), ["x"])
 check_formula(product(y, body, mask=guard), [.2**3, 1.], ["x"])
 check_formula(body, [.2, .5], ["x"])
 
+# With no binders there is nothing to reduce, even with a stabilizing reducer.
+for semantics, identity in (("forall", 1.), ("exists", 0.)):
+    no_binders = ltn.Wrapper_Quantifier(f.Aggreg_pMeanError(), semantics)
+    truth = ltn.Proposition(.6, False)
+    check_formula(no_binders([], truth), .6, [])
+    check_formula(no_binders((), truth, mask=guard), [.6, identity], ["x"])
+    actual, gradient = value_and_gradient(
+        lambda data: no_binders([], Formula(data, ["x"]), keepdims=True).tensor, [.2, .5]
+    )
+    np.testing.assert_array_equal(actual, array(body.tensor))
+    np.testing.assert_array_equal(gradient, [1., 1.])
+
 # Each column selects rows of x independently, even when y appears only in the body.
 columns = Formula(tensor([[1., 0., 1.], [0., 1., 1.]]), ["x"])
 for operator in (f.Aggreg_Mean(), custom_mean):
@@ -188,6 +200,20 @@ for axis, var in enumerate((x, y, z)):
     expressed = logmean(var, logged, keepdims=True)._copy().sat()
     check_formula(forall(others, expressed), [np.exp(np.log(values).mean(axis=axis)).mean()], [])
 
+# A trailing column remains visible on the closed result, but holds just one truth.
+column = np.array([[[.25], [.5]], [[.5], [.75]]], dtype=np.float32)
+second = ltn.Variable("second", [0., 1.])
+def combine(data):
+    inner = forall(x, Formula(data, ["x", "second"]), keepdims=True)
+    closed = forall(second, inner)
+    assert tuple(closed.tensor.shape) == (1, 1)
+    mixed = aggregate([closed, ltn.Proposition(.75, False)])
+    assert tuple(closed.tensor.shape) == (1, 1) and not mixed.free_vars
+    return mixed.tensor
+actual, gradient = value_and_gradient(combine, column)
+np.testing.assert_array_equal(actual, .625)
+np.testing.assert_array_equal(gradient, np.full_like(column, .125))
+
 # A 1x2 mask must select the same u rows as [0,1], irrespective of the size of v.
 u = ltn.Variable("u", [0.,1.])
 s = ltn.Variable("s", [1.,1.,1.])
@@ -241,6 +267,19 @@ with np.testing.assert_raises_regex(ValueError, "cached terms"):
     forall(logits,cached_rule)
 
 for pair in (ltn.diag, ltn.diag_lock):
+    # A cached Cartesian axis of the unlisted partner must not silently remain free.
+    a, b = ltn.Variable("i", [.2, .4]), ltn.Variable("j_1", [.4, .2])
+    stale = score(b)
+    pair(a, b)
+    with np.testing.assert_raises_regex(ValueError, "before computing"):
+        forall(a, stale)
+    assert all(v.free_vars == [v.locked_diag_label or v.label] for v in (a, b))
+    if pair is ltn.diag:
+        pair(a, b)
+    with np.testing.assert_raises_regex(ValueError, "before computing"):
+        forall(a, score(a), mask=stale)
+    assert all(v.free_vars == [v.locked_diag_label or v.label] for v in (a, b))
+
     # A single pairing may contain distinct variables with the same label.
     a, b = ltn.Variable("i", [.2, .4]), ltn.Variable("i", [.4, .2])
     pair(a, b)
@@ -265,7 +304,11 @@ for pair in (ltn.diag, ltn.diag_lock):
         representatives = [right[1], left[0]] if reverse else [left[0], right[1]]
         with np.testing.assert_raises_regex(ValueError, "share the label"):
             product(representatives, ltn.Proposition(.5, False))
-        assert all(v.free_vars == [v.locked_diag_label or v.label] for v in representatives)
+        assert all(v.free_vars == [v.locked_diag_label or v.label] for v in groups)
+        if pair is ltn.diag:
+            pair(*left)
+        check_formula(product(left[0], ltn.Proposition(.5,False)), .5**2, [])
+        assert all(v.free_vars == [v.locked_diag_label or v.label] for v in left)
 
         # The separator in a label must not make independent pairs share an axis.
         left = [ltn.Variable(name,[0.,1.]) for name in ("a_b","c")]
@@ -357,7 +400,9 @@ check_formula(quantifier((a, b), predicate([a, b])), expected.mean(), [])
 assert a.free_vars == ["diaglock_a_b"] and b.free_vars == ["diaglock_a_b"]
 assert tuple(predicate([a, b]).tensor.shape) == (3,)
 # A temporary pairing of one member must restore its original group afterwards.
-check_formula(product(ltn.diag(a,y), ltn.Proposition(.5,False)), .5**3, [])
+ltn.diag(a,y)
+check_formula(product(y, ltn.Proposition(.5,False)), .5**3, [])
+assert a.free_vars == b.free_vars == ["diaglock_a_b"] and y.free_vars == ["y"]
 check_formula(product([a,b], ltn.Proposition(.5,False)), .5**3, [])
 
 # Taking one index removes its axis; repeated/reordered indices preserve it.

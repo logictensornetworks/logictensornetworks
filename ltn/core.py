@@ -387,6 +387,13 @@ def _diag_member(label: str) -> str:
     return label.replace("%", "%25").replace("_", "%5F")
 
 
+def _axis_members(axis: str) -> set[str]:
+    """Return the escaped labels represented by a Cartesian or diagonal axis."""
+    if axis.startswith(("diag_", "diaglock_")):
+        return set(axis.split("_")[1:])
+    return {_diag_member(axis)}
+
+
 def diag(*variables: Variable) -> list[Variable]:
     for var in variables:
         if var.free_vars[0].startswith("diag_"):
@@ -394,17 +401,22 @@ def diag(*variables: Variable) -> list[Variable]:
                 "Trying to diag a variable that is already temporarily " + f"diagged: {var.label}."
             )
     diag_label = "diag_" + "_".join(_diag_member(var.label) for var in variables)
-    group = object()  # Independent pairings can have the same labels.
     for var in variables:
         var.free_vars = [diag_label]
-        var._diag_group = group
+        # The tuple identifies this pairing even if another group has the same labels.
+        var._diag_group = variables
     return variables
 
 
 def undiag(*variables: Variable) -> list[Variable]:
+    """Restore every member of each temporary pairing, including omitted partners."""
     for var in variables:
-        var.free_vars = [var.locked_diag_label] if var.locked_diag_label else [var.label]
-        var._diag_group = var._locked_diag_group
+        group = var._diag_group
+        # Only temporary pairings store their members. Locks keep their identity token.
+        if isinstance(group, tuple):
+            for partner in group:
+                partner.free_vars = [partner.locked_diag_label or partner.label]
+                partner._diag_group = partner._locked_diag_group
     return variables
 
 
@@ -553,6 +565,18 @@ class Wrapper_Quantifier:
         **kwargs: Any,
     ) -> Formula:
         variables = [variables] if not isinstance(variables, (list, tuple)) else variables
+        if not variables and mask is None and isinstance(wff, self.formula_class):
+            return wff._copy()
+        try:
+            return self._quantify(variables, wff, mask, **kwargs)
+        except Exception:
+            # Invalid guards and failed reductions must also release temporary pairs.
+            undiag(*(v for v in variables if isinstance(v, Variable)))
+            raise
+
+    def _quantify(
+        self, variables: abc.Sequence[Variable], wff: Formula, mask: Formula | None, **kwargs: Any
+    ) -> Formula:
         for x in variables:
             if not isinstance(x, Variable):
                 raise TypeError(
@@ -570,20 +594,20 @@ class Wrapper_Quantifier:
         axes = set(wff.free_vars)
         if isinstance(mask, Formula):
             axes.update(mask.free_vars)
-        diagonal_axes = [axis for axis in axes if axis.startswith(("diag_", "diaglock_"))]
+        has_diagonal = any(axis.startswith(("diag_", "diaglock_")) for axis in axes)
         aggreg_vars = {}
         for var in variables:
             name = var.free_vars[0]
-            # A cached Cartesian or differently paired formula is not an unused domain.
-            if (name != var.label and var.label in axes) or any(
-                axis != name and _diag_member(var.label) in axis.split("_")[1:]
-                for axis in diagonal_axes
-            ):
-                undiag(*variables)
-                raise ValueError(
-                    f"Set the diagonal pairing of {var.label} before computing the formula "
-                    "and its mask. Recompute any cached terms after changing the pairing."
-                )
+            # A single binder represents its whole pairing, including omitted partners.
+            if name != var.label or has_diagonal:
+                members = _axis_members(name)
+                if any(
+                    axis != name and not members.isdisjoint(_axis_members(axis)) for axis in axes
+                ):
+                    raise ValueError(
+                        f"Set the diagonal pairing of {var.label} before computing the formula "
+                        "and its mask. Recompute any cached terms after changing the pairing."
+                    )
             # Several members share a diagonal axis, but two distinct groups must
             # never overwrite each other's domain under the same member names.
             previous = aggreg_vars.get(name)
@@ -592,7 +616,6 @@ class Wrapper_Quantifier:
                 and previous is not var
                 and (var._diag_group is None or previous._diag_group is not var._diag_group)
             ):
-                undiag(*variables)
                 raise ValueError(f"Different quantified variables share the label {name!r}.")
             aggreg_vars[name] = var
 
@@ -645,7 +668,10 @@ class Wrapper_Quantifier:
             wff.tensor, dense_mask = _broadcast_masked_values(
                 wff.tensor, dense_mask, len(wff.free_vars), len(mask.free_vars)
             )
-            if getattr(self.aggreg_op, "supports_mask", False):
+            if not aggreg_axes:
+                # With no binders the guard still selects between each truth and the identity.
+                t_result = wff.tensor
+            elif getattr(self.aggreg_op, "supports_mask", False):
                 t_result = self.aggreg_op(wff.tensor, axis=aggreg_axes, mask=dense_mask, **kwargs)
             else:
                 t_result = ops.masked_aggregate(
@@ -685,12 +711,26 @@ class Wrapper_Formula_Aggregator:
                     f"The aggregated formulas should be instances of {self.formula_class}. "
                     f"Got an instance of {type(wff)} instead."
                 )
-        # A retained reduction axis is not another formula. Remove it before stacking.
-        wffs = [wff._without_kept_axes() for wff in wffs]
-        for wff in wffs:
             if wff.free_vars:  # list not empty
                 raise ValueError("Some formulas still contain free variables.")
-        tensors = ops.align_scalar_devices(as_tensors(wffs))
+        tensors = ops.align_scalar_devices([wff._without_kept_axes().tensor for wff in wffs])
+        # A retained reduction of a column can still have shape (1,). When stacking
+        # with a scalar, drop its remaining singleton dimensions, not explicit vectors.
+        if any(wff._kept_axes for wff in wffs):
+            ranks = [ops.ndim(t) for t in tensors]
+
+            def squeeze_columns() -> list[Any]:
+                return [
+                    ops.squeeze(t) if wff._kept_axes else t
+                    for wff, t in zip(wffs, tensors, strict=True)
+                ]
+
+            if 0 in ranks:
+                tensors = squeeze_columns()
+            elif None in ranks:
+                # TensorFlow may only know which siblings are scalar at runtime.
+                has_scalar = ops.reduce_any(ops.stack([ops.rank(t) for t in tensors]) == 0)
+                tensors = ops.cond(has_scalar, squeeze_columns, lambda: tensors)
         t_result = self.aggreg_op(ops.stack(tensors), **kwargs)
         result = self.formula_class(t_result, free_vars=[])
         if wffs and wffs[0]._is_empty_aggregate:

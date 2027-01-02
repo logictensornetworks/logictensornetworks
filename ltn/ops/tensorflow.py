@@ -32,6 +32,7 @@ reduce_max = tf.reduce_max
 reduce_mean = tf.reduce_mean
 reduce_prod = tf.reduce_prod
 where = tf.where
+cond = tf.cond
 equal = tf.equal
 less_equal = tf.less_equal
 minimum = tf.minimum

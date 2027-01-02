@@ -151,16 +151,24 @@ class TestEmptyQuantifierDomains(unittest.TestCase):
         x = ltn.Variable("x", [0.0, 1.0])
         y = ltn.Variable("y", [0.0, 1.0])
         mean = ltn.Wrapper_Quantifier(fuzzy_ops.Aggreg_Mean(), "forall")
+        aggregate = ltn.Wrapper_Formula_Aggregator(fuzzy_ops.Aggreg_Mean())
 
-        @tf.function(input_signature=[tf.TensorSpec(None)])
-        def evaluate(values: tf.Tensor) -> tf.Tensor:
+        @tf.function(input_signature=[tf.TensorSpec(None), tf.TensorSpec(None)])
+        def evaluate(values: tf.Tensor, other: tf.Tensor) -> tuple[tf.Tensor, tf.Tensor]:
             kept = mean(x, core.Formula(values, ["x", "y"]), keepdims=True)
-            return mean(y, kept).tensor
+            closed = mean(y, kept)
+            mixed = aggregate([core.Formula(other, []), closed], axis=0)
+            return closed.tensor, mixed.tensor
 
         for shape in ((2, 2), (2, 2, 1)):
             values = tf.reshape([0.25, 0.5, 0.5, 0.75], shape)
-            result = evaluate(values)
+            result, mixed = evaluate(values, tf.constant(0.75))
             np.testing.assert_array_equal(result, np.full((1, *shape[2:]), 0.5))
+            self.assertEqual(mixed.shape, ())
+            self.assertEqual(float(mixed), 0.625)
+        # With a matching vector sibling the trailing dimensions must remain intact.
+        _, mixed = evaluate(tf.ones((2, 2, 2, 1)), tf.zeros((2, 1)))
+        np.testing.assert_array_equal(mixed, [[0.5], [0.5]])
 
     def test_partial_and_joint_quantification_with_dynamic_domains(self):
         x = ltn.Variable("x", tf.zeros([0, 1]))
