@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import warnings
+from collections import abc
 from collections.abc import Callable
 from typing import Any
+
+import numpy as np
 
 from ltn import nn, ops
 
@@ -47,12 +50,65 @@ class Expression:
         return result
 
 
+def _all_valid_indices(flags: abc.Iterable[Any]) -> Any:
+    checks = []
+    for valid in flags:
+        if valid is False:
+            return False
+        if valid is not True:
+            checks.append(valid)
+    return ops.reduce_all(ops.stack(checks)) if checks else True
+
+
+def _valid_index_source(value: Any) -> Any:
+    """Remember type and precision that converting features to float32 can erase."""
+    if isinstance(value, (list, tuple)):
+        return _all_valid_indices(_valid_index_source(item) for item in value)
+    if isinstance(value, (bool, np.bool_, complex, np.complexfloating)):
+        return False
+    if isinstance(value, (float, np.floating)):
+        return float(value) == float(np.float32(value))
+    if isinstance(value, (int, np.integer)):
+        return int(value) == float(np.float32(value))
+    if isinstance(value, np.ndarray):
+        if value.dtype.kind in "bc":
+            return False
+        if value.dtype.kind in "iuf" and value.dtype.itemsize >= 4 and value.dtype != np.float32:
+            return bool(np.all(value == value.astype(np.float32)))
+        return True
+    if ops.is_tensor(value):
+        if value.dtype == ops.bool or getattr(value.dtype, "is_complex", False):
+            return False
+        if value.dtype != ops.float32:
+            # Keep only a scalar. A symbolic input must not be read on the host.
+            return ops.reduce_all(
+                ops.equal(value, ops.cast(ops.cast(value, ops.float32), value.dtype))
+            )
+    return True
+
+
 class Term(Expression):
+    _valid_index: Any = True
+
+    def _remember_index_source(self, value: Any) -> None:
+        # A class label has one feature axis, even for a tuple of indices.
+        if ops.is_tensor(value) and value.dtype == ops.float32:
+            return
+        rank = ops.ndim(self.tensor)
+        if rank is None or rank == len(self.free_vars) + 1:
+            self._valid_index = _valid_index_source(value)
+
+    def _check_class_index(self) -> None:
+        if self._valid_index is not True:
+            nn.check_class_index_source(self._valid_index)
+
     def __init__(self, tensor: Any, free_vars: list[VarLabel]) -> None:
         super().__init__(tensor, free_vars=free_vars)
 
     def _copy(self) -> Term:
-        return Term(self.tensor, self.free_vars.copy())
+        term = Term(self.tensor, self.free_vars.copy())
+        term._valid_index = self._valid_index
+        return term
 
 
 class Formula(Expression):
@@ -80,6 +136,7 @@ class Variable(Term):
             tensor = tensor[:, ops.newaxis]
         free_vars = [label]
         super().__init__(tensor, free_vars=free_vars)
+        self._remember_index_source(values)
         self.label: VarLabel = label
         self.locked_diag_label: str = None
 
@@ -100,6 +157,7 @@ class Variable(Term):
         dump_values = [0.0]
         variable = cls(label, dump_values)
         variable.tensor = ops.stack(as_tensors(constants))
+        variable._valid_index = _all_valid_indices(c._valid_index for c in constants)
         return variable
 
 
@@ -118,6 +176,7 @@ class Constant(Term):
             tensor = ops.variable(tensor, trainable=True)
         free_vars = []
         super().__init__(tensor, free_vars=free_vars)
+        self._remember_index_source(value)
 
     def __repr__(self) -> str:
         return (
@@ -171,6 +230,15 @@ class _Model:
         self.with_feature_dims: bool = with_feature_dims
 
     def __call__(self, inputs: Term | list[Term], *args: Any, **kwargs: Any) -> Expression:
+        if isinstance(self.model, nn.FromLogitsModel) and self.model.with_class_indexing:
+            index = nn.class_index(inputs)
+            index._check_class_index()
+            rank = ops.ndim(index.tensor)
+            if rank == len(index.free_vars):
+                label = Term(ops.expand_dims(index.tensor, axis=-1), index.free_vars)
+                inputs = [*inputs[:-1], label]
+            elif rank is not None and index.tensor.shape[-1] == 0:
+                raise ValueError("Class indices must contain at least one index per individual.")
         if not isinstance(inputs, (list, tuple)):
             inputs = [inputs]
             flat_inputs = _flatten_free_dims(inputs)
@@ -270,7 +338,10 @@ class Predicate(_Model):
 
         A classifier of individuals `x` into n classes usually outputs n logits. With class
         indexing, the predicate is called as `P([x, class_index])` and returns the truth degree of
-        that class. Without it (sigmoid only), it is called as `P(x)` and the model outputs one
+        that class. The last term supplies finite integer indices, one per class axis.
+        Booleans are not class indices. TensorFlow XLA may ignore runtime assertions,
+        so validate labels before entering a `tf.function(jit_compile=True)`.
+        Without indexing (sigmoid only), it is called as `P(x)` and the model outputs one
         logit per individual.
 
         Args:

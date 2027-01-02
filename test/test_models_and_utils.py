@@ -39,6 +39,17 @@ class TestFromLogits(unittest.TestCase):
         # the classes are exclusive
         self.assertTrue(array_allclose(tf.reduce_sum(phi.tensor, axis=1), np.ones(5)))
 
+    def test_graph_checks_original_label_precision(self) -> None:
+        predicate = core.Predicate.FromLogits(self.logits_model, "softmax")
+
+        @tf.function(input_signature=[tf.TensorSpec([1], tf.float64)])
+        def evaluate(label: tf.Tensor) -> tf.Tensor:
+            return predicate([self.x, core.Term(label, [])]).tensor
+
+        self.assertEqual(evaluate([1.0]).shape, (5,))
+        with self.assertRaisesRegex(tf.errors.InvalidArgumentError, "finite integers"):
+            evaluate([1.0 + 1e-10])
+
     def test_sigmoid_with_class_indexing(self):
         P = core.Predicate.FromLogits(self.logits_model, activation_function="sigmoid")
         phi = P([self.x, self.l])
