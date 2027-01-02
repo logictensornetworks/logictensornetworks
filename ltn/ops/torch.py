@@ -396,8 +396,10 @@ def select_classes(values: Any, indices: Any, batch_dims: int) -> torch.Tensor:
     batch_shape = values.shape[:batch_dims]
     rows = torch.arange(math.prod(batch_shape), device=values.device)
     rows = rows.reshape((*batch_shape, *[1] * (indices.ndim - batch_dims)))
-    # take reads values as flattened, so its gradient has the shape of values
-    return torch.take(values, rows * n_classes + indices)
+    # torch.take is unavailable on MPS in PyTorch 2.4. Index the flattened
+    # logits without expanding the class axis for each requested label.
+    offsets = rows * n_classes + indices
+    return values.flatten().index_select(0, offsets.flatten()).reshape(offsets.shape)
 
 
 def stop_gradient(value: Any) -> torch.Tensor:
