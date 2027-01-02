@@ -11,7 +11,9 @@ import torch
 from torch.optim.optimizer import register_optimizer_step_post_hook
 
 Tensor = torch.Tensor
+float16 = torch.float16
 float32, int32, int64, bool = torch.float32, torch.int32, torch.int64, torch.bool
+bfloat16 = torch.bfloat16
 newaxis = None
 shape_error = (RuntimeError, IndexError)
 

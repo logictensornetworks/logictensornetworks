@@ -21,8 +21,8 @@ if backend == "tensorflow":
     import tensorflow as native
     tensor = lambda value: native.constant(value, dtype=native.float32)
     array = lambda value: value.numpy()
-    def value_and_gradient(operator, values):
-        x = native.Variable(values, dtype=native.float32)
+    def value_and_gradient(operator, values, dtype=native.float32):
+        x = native.Variable(values, dtype=dtype)
         with native.GradientTape() as tape:
             result = operator(x)
             loss = native.reduce_sum(result)
@@ -32,8 +32,8 @@ else:
     import torch as native
     tensor = lambda value: native.tensor(value, dtype=native.float32)
     array = lambda value: value.detach().cpu().numpy()
-    def value_and_gradient(operator, values):
-        x = native.tensor(values, dtype=native.float32, requires_grad=True)
+    def value_and_gradient(operator, values, dtype=native.float32):
+        x = native.tensor(values, dtype=dtype, requires_grad=True)
         result = operator(x)
         if result.requires_grad:
             result.sum().backward()
@@ -101,6 +101,63 @@ actual = f.Aggreg_Mean()(tensor(values), axis=(0, 1), mask=mask)
 np.testing.assert_allclose(array(actual), values[0].mean(), atol=1e-6)
 actual = f.Aggreg_pMean(p=2)(tensor(values), axis=1, mask=tensor([[1., 0., 1.]]), p=1, stable=False)
 np.testing.assert_allclose(array(actual), values[:, [0, 2]].mean(axis=1), atol=1e-6)
+
+# Neither the sum nor the number of selected entries must overflow float16.
+size = 65536
+for operator, truth in (
+    (f.Aggreg_Mean(), 1.),
+    (f.Aggreg_pMean(stable=False), .5),
+    (f.Aggreg_pMeanError(stable=False), .5),
+):
+    values = np.full((2, size), truth, dtype=np.float16)
+    value, gradient = value_and_gradient(
+        lambda x: operator(x, axis=1, keepdims=True, mask=mask)[:1], values, native.float16
+    )
+    assert value.dtype == gradient.dtype == np.float16
+    np.testing.assert_array_equal(value, [[truth]])
+    np.testing.assert_array_equal(gradient[0], 1. / size)
+    np.testing.assert_array_equal(gradient[1], 0.)
+
+# Unmasked means also need a representable divisor, including in log space.
+from ltn.log import fuzzy_ops as log_ops
+for operator, sign in ((f.Aggreg_Mean(), 1), (log_ops.Aggreg_Mean(), -1)):
+    values = np.repeat(np.array([[.5], [1.]], dtype=np.float16), size, axis=1) * sign
+    value, gradient = value_and_gradient(
+        lambda x: operator(x, axis=1, keepdims=True), values, native.float16
+    )
+    assert value.dtype == gradient.dtype == np.float16
+    np.testing.assert_array_equal(value, values[:, :1])
+    np.testing.assert_array_equal(gradient, 1. / size)
+
+for operator in (f.Aggreg_pMean(), f.Aggreg_pMeanError()):
+    actual = operator(np.array([.5, .5], dtype=np.float16))
+    assert actual.dtype == native.float16
+    np.testing.assert_allclose(array(actual), .5, atol=2e-4)
+
+# Convert the gradient to float32 for NumPy, which lacks native bfloat16.
+for guard in (None, tensor([1., 1., 0.])):
+    x = ltn.ops.variable([1., 1., 1.], dtype=native.bfloat16)
+    if backend == "tensorflow":
+        with native.GradientTape() as tape:
+            result = f.Aggreg_pMeanError()(x, mask=guard)
+        grad = tape.gradient(result, x)
+    else:
+        result = f.Aggreg_pMeanError()(x, mask=guard)
+        grad, = native.autograd.grad(result, x)
+    assert result.dtype == grad.dtype == native.bfloat16
+    expected = [1 / 3] * 3 if guard is None else [.5, .5, 0.]
+    np.testing.assert_allclose(array(ltn.ops.cast(grad, native.float32)), expected, atol=.002)
+
+# In float16, eps**2 rounds down to zero and 1-eps rounds up to one.
+for operator, edge in ((f.Aggreg_pMean(), 0.), (f.Aggreg_pMeanError(), 1.)):
+    for guard in (None, tensor([1., 1., 0.])):
+        value, gradient = value_and_gradient(
+            lambda x: operator(x, mask=guard), [edge] * 3, native.float16
+        )
+        expected = [1 / 3] * 3 if guard is None else [.5, .5, 0.]
+        assert value.dtype == gradient.dtype == np.float16
+        np.testing.assert_allclose(value, edge, atol=2e-4)
+        np.testing.assert_allclose(gradient, expected, atol=2e-4)
 
 # Masking must happen before fractional powers too: masked boundaries have infinite derivatives.
 for operator, values in (

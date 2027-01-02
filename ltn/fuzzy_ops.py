@@ -162,9 +162,15 @@ def _broadcast_mask(xs: Any, mask: Any) -> Any:
 def _masked_mean(xs: Any, axis: Any, keepdims: bool, mask: Any) -> tuple[Any, Any]:
     xs = ops.convert_to_tensor(xs)
     mask = _broadcast_mask(xs, mask)
+    # Even the count overflows float16 when a guard selects 65,536 entries.
+    dtype = xs.dtype
+    half = dtype in (ops.float16, ops.bfloat16)
+    if half:
+        xs = ops.cast(xs, ops.float32)
     count = ops.reduce_sum(ops.cast(mask, xs.dtype), axis=axis, keepdims=keepdims)
     total = ops.reduce_sum(ops.where(mask, xs, 0.0), axis=axis, keepdims=keepdims)
-    return ops.divide_no_nan(total, count), count
+    mean = ops.divide_no_nan(total, count)
+    return (ops.cast(mean, dtype) if half else mean), count
 
 
 def _masked_power_mean(xs: Any, p: float, axis: Any, keepdims: bool, mask: Any) -> Any:
@@ -177,6 +183,31 @@ def _masked_power_mean(xs: Any, p: float, axis: Any, keepdims: bool, mask: Any) 
     # before the root, not merely have its result hidden by a subsequent where operation.
     result = ops.pow(ops.where(count > 0, mean, 1.0), 1 / p)
     return ops.where(count > 0, result, 0.0)
+
+
+def _power_mean(
+    xs: Any, p: Any, axis: Any, keepdims: bool, stable: bool, mask: Any, *, error: bool
+) -> Any:
+    # Widen before stabilization and powering. In float16, eps**2 is zero and
+    # 1 - eps is one, which can make the gradient of the root infinite.
+    if not ops.is_tensor(xs):  # Keep TensorFlow ragged tensors intact.
+        xs = ops.convert_to_tensor(xs)
+    dtype = xs.dtype
+    half = dtype in (ops.float16, ops.bfloat16)
+    if half:
+        xs = ops.cast(xs, ops.float32)
+        if getattr(p, "dtype", None) in (ops.float16, ops.bfloat16):
+            p = ops.cast(p, ops.float32)
+    if stable:
+        xs = not_ones(xs) if error else not_zeros(xs)
+    if error:
+        xs = 1.0 - xs
+    if mask is None:
+        mean = ops.pow(ops.reduce_mean(ops.pow(xs, p), axis=axis, keepdims=keepdims), 1 / p)
+    else:
+        mean = _masked_power_mean(xs, p, axis, keepdims, mask)
+    result = 1.0 - mean if error else mean
+    return ops.cast(result, dtype) if half else result
 
 
 class Aggreg_Min:
@@ -220,11 +251,7 @@ class Aggreg_pMean:
     def __call__(self, xs, axis=None, keepdims=False, p=None, stable=None, *, mask=None):
         p = self.p if p is None else p
         stable = self.stable if stable is None else stable
-        if stable:
-            xs = not_zeros(xs)
-        if mask is not None:
-            return _masked_power_mean(xs, p, axis, keepdims, mask)
-        return ops.pow(ops.reduce_mean(ops.pow(xs, p), axis=axis, keepdims=keepdims), 1 / p)
+        return _power_mean(xs, p, axis, keepdims, stable, mask, error=False)
 
 
 class Aggreg_pMeanError:
@@ -238,13 +265,7 @@ class Aggreg_pMeanError:
     def __call__(self, xs, axis=None, keepdims=False, p=None, stable=None, *, mask=None):
         p = self.p if p is None else p
         stable = self.stable if stable is None else stable
-        if stable:
-            xs = not_ones(xs)
-        if mask is not None:
-            return 1.0 - _masked_power_mean(1.0 - xs, p, axis, keepdims, mask)
-        return 1.0 - ops.pow(
-            ops.reduce_mean(ops.pow(1.0 - xs, p), axis=axis, keepdims=keepdims), 1 / p
-        )
+        return _power_mean(xs, p, axis, keepdims, stable, mask, error=True)
 
 
 class Aggreg_Prod:
