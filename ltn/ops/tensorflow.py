@@ -84,6 +84,7 @@ def checked_exponent(value: Any, dtype: tf.dtypes.DType | None, message: str) ->
     if not tf.is_tensor(value):
         raise ValueError(message)
     value = tf.convert_to_tensor(value)  # Keras variables may expose a string dtype.
+    tf.debugging.assert_rank(value, 0, message=message)
     if not (value.dtype.is_floating or value.dtype.is_integer):
         raise ValueError(message)
     if dtype is not None:

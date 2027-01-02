@@ -119,6 +119,9 @@ class TestLogMeanExpAlpha(unittest.TestCase):
             np.nan,
             1j,
             ops.constant(True),
+            ops.constant([]),
+            ops.constant([1.0]),
+            ops.constant([1.0, 2.0]),
             ops.constant(0.0),
             ops.constant(np.inf),
             ops.constant(np.nan),
@@ -145,6 +148,53 @@ class TestLogMeanExpAlpha(unittest.TestCase):
                     result = operator(alpha=value)(*inputs)
                     self.assertAlmostEqual(float(result), expected, places=6)
 
+    def test_small_scale_on_python_and_numpy_inputs(self) -> None:
+        for xs in ([-0.2, -0.8], np.array([-0.2, -0.8], dtype=np.float32)):
+            for alpha in (1e-10, ops.constant(1e-10)):
+                self.assertAlmostEqual(float(Aggreg_LogMeanExp(alpha)(xs)), -0.5, places=6)
+                self.assertAlmostEqual(float(Or_LogMeanExp(alpha)(*xs)), -0.5, places=6)
+
+    def test_log_operators_reject_other_backend(self) -> None:
+        from ltn.log.fuzzy_ops import And_Sum, Not_Std
+
+        other = "torch" if get_backend() == "tensorflow" else "tensorflow"
+        if importlib.util.find_spec(other) is None:
+            self.skipTest("Both tensor frameworks are needed for mismatch checks")
+        if other == "torch":
+            import torch
+
+            value = torch.tensor(-0.2)
+        else:
+            import tensorflow as tf
+
+            value = tf.constant(-0.2)
+        for op, args in (
+            (And_Sum(), (value, value)),
+            (Not_Std(), (value,)),
+            (Aggreg_LogMeanExp(), (value,)),
+        ):
+            with self.assertRaises(TypeError):
+                op(*args)
+
+    def test_false_truths_have_finite_gradients(self) -> None:
+        for power, values in ((-1.0, [-0.2, -np.inf]), (1.0, [-np.inf, -np.inf])):
+            xs = ops.variable(values)
+            alpha = ops.variable(power)
+            if get_backend() == "tensorflow":
+                import tensorflow as tf
+
+                with tf.GradientTape() as tape:
+                    result = Aggreg_LogMeanExp(alpha)(xs)
+                gradients = tape.gradient(result, [xs, alpha])
+            else:
+                import torch
+
+                result = Aggreg_LogMeanExp(alpha)(xs)
+                gradients = torch.autograd.grad(result, [xs, alpha])
+            self.assertEqual(float(ops.to_numpy(result)), -np.inf)
+            for gradient in gradients:
+                np.testing.assert_array_equal(ops.to_numpy(gradient), 0.0)
+
     def test_gradient_reaches_alpha(self) -> None:
         for operator, inputs in self.cases:
             alpha = ops.variable(1.0)
@@ -168,12 +218,12 @@ class TestLogMeanExpAlpha(unittest.TestCase):
 
         for operator, inputs in self.cases:
 
-            @tf.function(input_signature=[tf.TensorSpec([], tf.float32)])
+            @tf.function(input_signature=[tf.TensorSpec(None, tf.float32)])
             def evaluate(alpha: tf.Tensor) -> tf.Tensor:
                 return operator()(*inputs, alpha=alpha)
 
             self.assertAlmostEqual(float(evaluate(tf.constant(1.0))), -0.45565923, places=6)
-            for alpha in (0.0, np.inf, np.nan):
+            for alpha in (0.0, np.inf, np.nan, [1.0], [1.0, 2.0]):
                 with self.assertRaisesRegex(tf.errors.InvalidArgumentError, "alpha"):
                     evaluate(tf.constant(alpha))
 

@@ -39,7 +39,12 @@ constant = convert_to_tensor
 def checked_exponent(value: Any, dtype: torch.dtype | None, message: str) -> torch.Tensor:
     """Validate a tensor exponent without detaching it from autograd."""
     check_tensor_backend(value)
-    if not torch.is_tensor(value) or value.dtype == torch.bool or value.is_complex():
+    if (
+        not torch.is_tensor(value)
+        or value.ndim != 0
+        or value.dtype == torch.bool
+        or value.is_complex()
+    ):
         raise ValueError(message)
     if dtype is not None:
         value = value.to(dtype=dtype)
