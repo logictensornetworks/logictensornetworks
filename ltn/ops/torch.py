@@ -11,6 +11,7 @@ import torch
 from torch.optim.optimizer import register_optimizer_step_post_hook
 
 Tensor = torch.Tensor
+float16 = torch.float16
 float32, int32, int64, bool = torch.float32, torch.int32, torch.int64, torch.bool
 newaxis = None
 shape_error = (RuntimeError, IndexError)
@@ -384,17 +385,25 @@ def select_classes(values: Any, indices: Any, batch_dims: int) -> torch.Tensor:
     `values` has `batch_dims` axes, then a class axis; `indices` starts with the same axes.
     """
     values = convert_to_tensor(values)
-    indices = convert_to_tensor(indices).to(device=values.device, dtype=torch.float64)
+    indices = convert_to_tensor(indices)
     n_classes = values.shape[batch_dims]
-    if torch.any(indices != torch.round(indices)) or torch.any(
-        (indices < 0) | (indices >= n_classes)
+    # Check before moving to the logits' device. MPS cannot represent float64.
+    if indices.dtype == torch.bool or indices.is_complex():
+        raise ValueError("Class indices must be finite integers.")
+    if indices.is_floating_point() and torch.any(
+        ~torch.isfinite(indices) | (indices != torch.round(indices))
     ):
+        raise IndexError(f"Class indices must be integers in [0, {n_classes}).")
+    indices = indices.long().to(device=values.device)
+    if torch.any((indices < 0) | (indices >= n_classes)):
         raise IndexError(f"Class indices must be integers in [0, {n_classes}).")
     batch_shape = values.shape[:batch_dims]
     rows = torch.arange(math.prod(batch_shape), device=values.device)
     rows = rows.reshape((*batch_shape, *[1] * (indices.ndim - batch_dims)))
-    # take reads values as flattened, so its gradient has the shape of values
-    return torch.take(values, rows * n_classes + indices.long())
+    # torch.take is unavailable on MPS in PyTorch 2.4. Index the flattened
+    # logits without expanding the class axis for each requested label.
+    offsets = rows * n_classes + indices
+    return values.flatten().index_select(0, offsets.flatten()).reshape(offsets.shape)
 
 
 def stop_gradient(value: Any) -> torch.Tensor:

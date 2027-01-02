@@ -107,9 +107,44 @@ class TestStableLogNegations(unittest.TestCase):
         self.assertTrue(array_allclose(nlog[1], [0.0, 0.0, np.log(2.0) - 1000.0], atol=1e-3))
         self.assertTrue(np.all(np.isfinite(grads)))
 
+    def test_softmax_keeps_dtype_in_graph_mode(self) -> None:
+        C = log.Predicate.Softmax()
+        label = ltn.Constant(0, trainable=False)
+
+        @tf.function(autograph=False)
+        def nlog(logits: tf.Tensor) -> tf.Tensor:
+            return C.nlog([ltn.core.Term(logits, ["x"]), label]).tensor
+
+        for dtype, tol in ((tf.float16, 2e-3), (tf.float32, 1e-6), (tf.float64, 1e-12)):
+            with self.subTest(dtype=dtype.name):
+                result = nlog(tf.constant([[2.0, -1.0], [-1.0, 2.0]], dtype=dtype))
+                self.assertEqual(result.dtype, dtype)
+                # with two classes, log(1 - P(0)) = -log(1 + exp(z_0 - z_1))
+                np.testing.assert_allclose(
+                    result, -np.logaddexp(0, [3.0, -3.0]), atol=tol, rtol=tol
+                )
+
 
 class TestLogNegation(unittest.TestCase):
     """`Not_Std` negates formulas that are not in negation normal form."""
+
+    def test_negation_keeps_dtype_in_graph_mode(self) -> None:
+        negate = tf.function(log.fuzzy_ops.Not_Std(stable=False), autograph=False)
+        # Exercise both sides of the -log(2) switch in log1mexp.
+        inputs = np.array([-0.125, -2.0])
+        expected = np.log(-np.expm1(inputs))
+        derivative = -np.exp(inputs) / (-np.expm1(inputs))
+        for dtype, tol in ((tf.float16, 2e-3), (tf.float32, 1e-6), (tf.float64, 1e-12)):
+            with self.subTest(dtype=dtype.name):
+                x = tf.constant(inputs, dtype=dtype)
+                with tf.GradientTape() as tape:
+                    tape.watch(x)
+                    result = negate(x)
+                gradient = tape.gradient(result, x)
+                self.assertEqual(result.dtype, dtype)
+                self.assertEqual(gradient.dtype, dtype)
+                np.testing.assert_allclose(result, expected, rtol=tol, atol=tol)
+                np.testing.assert_allclose(gradient, derivative, rtol=tol, atol=tol)
 
     def test_log1mexp(self):
         x64 = np.array([-1e-10, -1e-3, -0.5, -1.0, -50.0, -np.inf])

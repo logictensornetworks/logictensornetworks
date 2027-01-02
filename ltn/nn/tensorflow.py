@@ -77,6 +77,13 @@ class LambdaModel(tf.keras.Model):
         return self.lambda_layer(inputs)
 
 
+def check_class_index_source(valid: Any) -> None:
+    """Reject labels that lost their original type or precision in float32."""
+    if valid is False:
+        raise ValueError("Class indices must be finite integers.")
+    tf.debugging.assert_equal(valid, True, message="Class indices must be finite integers.")
+
+
 class FromLogitsModel(tf.keras.Model):
     """Keras logits wrapper preserving arguments, training context and weight ownership."""
 
